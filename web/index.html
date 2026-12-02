@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Sono PS5 control page. All calls go to the local service on port 8686. -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sono · PS5 蓝牙音频</title>
+<style>
+:root{
+  --bg:#f3f6fa; --panel:#ffffff; --line:#dfe6ef; --ink:#1f2a37; --muted:#64748b;
+  --accent:#2563eb; --soft:#e9f0ff; --good:#16a34a; --bad:#dc2626; --warn:#b45309; --r:14px;
+}
+*{box-sizing:border-box}
+html{font-size:19px}
+@media(min-width:1400px){html{font-size:21px}}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink)}
+body{font-family:"Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.5}
+button,input{font:inherit}
+button{cursor:pointer}
+.wrap{max-width:1280px;margin:0 auto;padding:1.6rem 1.8rem 3rem}
+header{display:flex;align-items:center;gap:1rem;margin-bottom:1.4rem}
+.logo{width:3.2rem;height:3.2rem;border-radius:12px;background:var(--accent);display:grid;place-items:center;color:#fff;flex:none}
+.logo svg{width:2rem;height:2rem;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.brand-logo{display:inline-flex;align-items:center;flex:none;margin-left:.2rem}
+.gao-logo-svg{display:block;width:8.5rem;height:3.4rem}
+@media(max-width:1100px){.gao-logo-svg{width:6.5rem;height:2.6rem}}
+h1{font-size:1.8rem;line-height:1.1;margin:0;letter-spacing:.01em}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);font-size:.9rem;margin-top:.25rem}
+.hdright{margin-left:auto;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:flex-end}
+.hdright>*{white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:.45rem;padding:.4rem .8rem;border-radius:999px;background:var(--soft);
+  color:var(--accent);font-size:.88rem;font-weight:700;white-space:nowrap}
+.pill i{width:.55rem;height:.55rem;border-radius:50%;background:currentColor;display:block}
+.pill.ok{background:#e7f6ed;color:var(--good)} .pill.bad{background:#fdecec;color:var(--bad)}
+.pill.wait{background:#fff4e5;color:var(--warn);animation:blink 1s infinite}
+.tag{font-size:.78rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:.25rem .6rem;background:#fff}
+.tag.demo{color:var(--warn);border-color:#f0c98a}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:1.5rem;margin-bottom:1.2rem;
+  box-shadow:0 2px 14px rgba(15,23,42,.04)}
+.card h2{font-size:1.15rem;margin:0 0 1.1rem;display:flex;align-items:center;gap:.6rem}
+.card h2:before{content:"";width:.35rem;height:1.1rem;border-radius:99px;background:var(--accent)}
+.row{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.hero{display:flex;align-items:center;gap:1.2rem;margin-bottom:1.3rem}
+.devicon{width:5rem;height:5rem;border-radius:16px;background:var(--soft);color:var(--accent);display:grid;place-items:center;flex:none}
+.devicon svg{width:3rem;height:3rem;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
+.devname{font-size:1.7rem;font-weight:800;line-height:1.15;word-break:break-all}
+.devsub{color:var(--muted);font-size:.92rem;margin-top:.3rem}
+.addr{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);font-size:.8rem;margin-top:.2rem}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin-bottom:1.2rem}
+.metric{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:.8rem .9rem;min-width:0}
+.metric span{display:block;color:var(--muted);font-size:.78rem}
+.metric strong{display:block;margin-top:.25rem;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.metric strong.sig{display:flex;align-items:center;gap:.65rem;font-size:1.5rem}
+.sigbars{display:inline-flex;align-items:flex-end;gap:3px;height:1.5rem;flex:none}
+.sigbars i{display:block;width:.42rem;background:#cbd5e1;border-radius:3px}
+.sigbars i:nth-child(1){height:25%}.sigbars i:nth-child(2){height:45%}.sigbars i:nth-child(3){height:70%}.sigbars i:nth-child(4){height:100%}
+.sigbars i.on{background:var(--accent)}
+.sigbars.weak i.on{background:var(--warn)}
+.metric .sigval{font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:800;color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;padding:.65rem 1rem;border:1px solid var(--line);
+  border-radius:10px;background:#fff;color:var(--ink);font-weight:700;transition:filter .12s,transform .12s}
+.btn:hover{filter:brightness(.97)} .btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.big{padding:.85rem 1.4rem;font-size:1.02rem}
+.btn.sm{padding:.4rem .7rem;font-size:.84rem}
+.btn.danger{color:var(--bad);border-color:#f2c4c4;background:#fff}
+.btn.power{padding:.4rem .8rem;color:var(--bad);border-color:#f2c4c4}
+.btn.power svg{width:1.1rem;height:1.1rem;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+.btn.connected{background:#e7f6ed;border-color:#86efac;color:var(--good)}
+.btnrow{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1.1rem}
+.seg{display:inline-flex;gap:.35rem;flex-wrap:wrap}
+.seg button{border:1px solid var(--line);background:#f8fafc;color:var(--muted);border-radius:9px;padding:.5rem .85rem;font-weight:700}
+.seg button.on{background:var(--soft);border-color:var(--accent);color:var(--accent)}
+.hdrseg button{padding:.3rem .62rem;font-size:.8rem}
+.subcard{margin-top:1.2rem;border-top:1px dashed var(--line);padding-top:1rem}
+.subcard .field{padding:.7rem 0 .2rem;border-bottom:0}
+.field{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;padding:.7rem 0;border-bottom:1px solid var(--line)}
+.field:last-child{border-bottom:0}
+.field .k{font-weight:650}
+.field .v{color:var(--muted);text-align:right}
+.field select{max-width:none;min-width:24rem;flex:1 1 24rem;appearance:none;border:1px solid var(--line);border-radius:10px;
+  background:#f8fafc url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364748b' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .8rem center;
+  color:var(--ink);padding:.7rem 2.4rem .7rem 1rem;font-weight:650;line-height:1.5;font-size:1rem}
+.field select option{font-size:1rem;padding:.45rem .5rem;background:#fff;color:var(--ink)}
+.volrow{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+.volrow .k{flex:none}
+.volnum{font-size:1.5rem;font-weight:800;color:var(--accent);min-width:3.4rem;text-align:right}
+.qinline{margin-left:auto;padding-left:2.2rem;border-left:1px solid var(--line);display:inline-flex;align-items:center;gap:.6rem;white-space:nowrap}
+.qinline .k{color:var(--muted);font-size:.82rem}
+.qinline .seg button{padding:.35rem .7rem;font-size:.85rem}
+.autoinline{margin-left:auto;display:inline-flex;align-items:center;gap:.6rem;white-space:nowrap;
+  font-size:.82rem;font-weight:650;color:var(--muted)}
+.autoinline .sw{width:2.8rem;height:1.55rem}
+.autoinline .sw i:before{width:1.15rem;height:1.15rem}
+.autoinline .sw input:checked + i:before{transform:translateX(1.25rem)}
+input[type=range]{flex:1 1 18rem;min-width:8rem;max-width:none;accent-color:var(--accent);height:2rem}
+input[type=range]:disabled{opacity:.35}
+.sw{position:relative;display:inline-block;width:3.1rem;height:1.75rem;flex:none}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw i{position:absolute;top:0;right:0;bottom:0;left:0;background:#cbd5e1;border-radius:999px;transition:.15s}
+.sw i:before{content:"";position:absolute;left:.2rem;top:.2rem;width:1.35rem;height:1.35rem;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked + i{background:var(--accent)}
+.sw input:checked + i:before{transform:translateX(1.35rem)}
+.sw input:disabled + i{opacity:.4}
+.list{display:flex;flex-direction:column;gap:.55rem;margin-top:.8rem}
+.item{display:flex;align-items:center;gap:.8rem;border:1px solid var(--line);border-radius:10px;padding:.75rem .9rem;background:#f8fafc}
+.item.here{border-color:var(--accent);background:var(--soft)}
+.item b{display:block;font-size:.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item small{display:block;color:var(--muted);font-size:.78rem;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  white-space:normal;word-break:break-all;line-height:1.3}
+.item small .rssi{white-space:nowrap;display:inline-flex;align-items:center;gap:.3rem}
+.item small .sigbars{height:.7rem;gap:1px}
+.item small .sigbars i{width:.2rem}
+.item small .sigval{font-size:.75rem}
+.item .ico{width:2.4rem;height:2.4rem;border-radius:9px;background:var(--soft);display:grid;place-items:center;color:var(--accent);flex:none}
+.item .ico svg{width:1.5rem;height:1.5rem;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.item>button{flex:none}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2rem}
+.tiny{color:var(--muted);font-size:.84rem}
+.warnbox{background:#fff8ed;border:1px solid #f0d3a4;color:#8a5a12;border-radius:10px;padding:.8rem 1rem;margin-top:1rem;font-size:.88rem}
+pre.log{margin:.9rem 0 0;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:1rem;height:17rem;overflow:auto;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;line-height:1.5;white-space:pre-wrap;word-break:break-all}
+footer{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;color:var(--muted);font-size:.85rem;margin-top:1.6rem}
+footer .credit{margin-left:auto;display:inline-flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+footer .credit a{color:var(--accent);text-decoration:none;font-weight:700}
+footer .credit a:hover{text-decoration:underline}
+footer .fsep{color:#cbd5e1}
+.msg,.toast{position:fixed;left:50%;transform:translateX(-50%);z-index:50;max-width:92vw;
+  padding:.7rem 1.1rem;border-radius:10px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.15);display:none;font-size:.9rem}
+.msg{top:1rem;background:#fdecec;color:#991b1b;border:1px solid #f2c4c4}
+.toast{top:4rem;background:#fff8ed;color:#92400e;border:1px solid #f0d3a4}
+.msg.on,.toast.on{display:block}
+.empty{color:var(--muted);font-size:.88rem;padding:.6rem 0}
+.spin{display:none;width:1.1rem;height:1.1rem;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:rot .8s linear infinite}
+.spin.on{display:block}
+@keyframes blink{50%{opacity:.3}}
+@keyframes rot{to{transform:rotate(360deg)}}
+@media(max-width:760px){.cols{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}.hdright{width:100%;justify-content:flex-start}}
+</style>
+</head>
+<body>
+<noscript><div style="padding:20px;color:#b91c1c">需要启用 JavaScript 才能使用此页面。</div></noscript>
+<div class="wrap">
+  <header>
+    <div class="logo"><svg viewBox="0 0 24 24"><path d="M3 12h2l2-6 3 12 3-9 2 6h6"/></svg></div>
+    <div>
+      <h1>Sono <span>PS5</span></h1>
+      <div class="sub" data-i18n="subtitle">PS5 蓝牙音频控制台</div>
+    </div>
+    <span class="brand-logo" aria-label="爱折腾的 MrGAO 老高标志"><svg class="gao-logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 768" role="img" aria-label="爱折腾的 MrGAO 老高 · DIY For Fun"><path fill="#f80404" d="M177,314 177,310 182,302 267,303 254,331 233,361 217,353 201,341ZM1150,219 1159,221 1170,236 1171,248 1165,254 1155,253 1145,241 1142,228ZM1093,211 1045,238 1087,313 1104,304 1090,278 1090,274 1115,260 1107,246 1083,259 1079,258 1072,246 1073,241 1101,225ZM1148,203 1133,211 1127,219 1124,227 1124,242 1129,254 1140,266 1152,271 1168,270 1180,263 1187,254 1190,244 1189,230 1182,216 1174,208 1163,203ZM105,241 113,220 114,202 111,186 112,179 322,180 319,212 316,213 305,202 282,242 208,242 207,238 217,205 226,202 230,195 171,183 167,184 164,209 156,242ZM1220,163 1212,165 1207,170 1202,184 1200,184 1195,177 1181,185 1213,242 1230,233 1211,198 1214,186 1219,181 1225,179ZM1034,128 1046,128 1051,130 1062,140 1072,158 1074,167 1072,179 1062,191 1055,195 1052,194 1020,137 1022,133ZM1053,105 1040,105 1025,109 987,131 1041,226 1081,203 1092,191 1099,174 1098,154 1088,131 1072,113ZM1292,100 1244,126 1286,201 1304,192 1289,166 1289,162 1314,148 1306,134 1282,147 1278,146 1271,134 1272,129 1300,113ZM1366,81 1350,90 1352,97 1370,128 1370,133 1364,141 1357,142 1351,136 1332,101 1314,110 1339,154 1351,162 1360,162 1368,158 1374,151 1378,141 1386,146 1398,139ZM276,75 277,84 265,166 222,167 221,164 229,160 238,147 240,139 239,122 235,112 222,96 212,89 196,82 195,79ZM1104,64 1083,77 1134,168 1138,172 1159,159 1107,66ZM1429,48 1422,48 1412,53 1402,69 1395,64 1382,72 1414,129 1431,120 1410,82 1411,76 1416,70 1422,68 1427,71 1449,110 1467,100 1445,61 1437,52ZM324,18 321,17 285,30 209,50 145,63 94,70 95,77 188,79 196,119 195,149 204,160 212,164 211,167 162,167 161,164 167,158 173,142 173,131 167,115 158,104 143,94 127,88 119,88 129,127 130,156 139,166 107,167 98,146 96,146 90,175 68,208 66,218 67,231 72,243 84,251 95,249 105,242 109,254 152,254 153,259 138,308 124,343 99,390 72,426 75,428 95,414 128,383 151,354 170,324 173,325 188,358 208,386 208,389 188,406 163,423 127,442 96,454 96,459 132,455 170,446 207,432 236,415 260,430 285,442 341,459 346,432 355,412 366,399 376,393 376,388 327,386 282,378 282,374 302,348 319,316 335,309 331,301 292,258 269,290 189,289 189,285 203,254 341,254 345,252 347,247 331,230 330,225 365,194 379,188 342,136 320,167 277,166 277,163 302,136 325,106 334,104 337,99 334,96 289,78 288,75 290,73 338,69 346,73 356,73 359,71ZM1195,13 1173,26 1180,70 1179,77 1140,45 1116,58 1176,101 1181,106 1199,138 1221,125 1202,92Z"/><path fill="#f49106" d="M904,419 845,429 816,430 791,428 784,451 802,454 831,455 859,453 899,446ZM926,320 925,324 894,334 861,341 855,340 869,315 884,313 918,303ZM759,295 772,297 771,323 768,337 757,336 755,334 757,297ZM752,205 766,205 768,207 772,246 771,257 757,255ZM645,153 629,162 603,170 572,176 535,180 544,204 554,241 559,274 559,301 555,322 542,353 527,375 515,388 535,400 549,413 568,386 582,359 591,331 595,294 602,293 642,302 644,304 642,343 634,380 620,423 645,431 663,379 671,341 673,313 679,312 700,319 707,319 707,286 639,270 593,262 591,260 589,244 583,223 584,219 632,219 651,217 686,207 669,182ZM970,155 937,145 925,197 929,197 930,200 908,204 907,196 913,149 872,145 872,172 868,209 861,211 850,210 851,207 860,203 861,200 853,168 845,148 813,163 827,209 826,213 814,213 816,253 855,251 856,255 848,280 806,282 803,319 818,320 819,324 798,342 795,341 799,307 800,244 791,156 709,155 726,228 731,277 730,327 722,367 712,395 693,427 710,447 721,433 733,410 747,368 753,366 763,369 758,393 747,428 742,431 730,427 728,454 750,458 760,455 766,449 771,439 783,399 791,360 794,359 804,372 808,381 821,372 825,375 843,374 886,366 890,367 884,386 879,390 856,393 855,388 857,381 842,382 825,380 805,424 838,425 858,423 899,415 920,408 924,409 918,433 908,448 890,454 864,457 870,471 871,482 895,479 919,473 938,463 947,454 955,439 961,417 969,358 932,374 929,374 928,371 937,336 941,335 952,341 965,343 977,321 992,300 992,296 975,294 965,287 966,283 986,273 986,240 955,254 915,268 890,273 889,269 896,245 933,236 965,225 979,218 979,188 962,193 959,192ZM464,140 430,140 442,190 442,197 440,199 401,198 398,200 400,233 447,232 450,241 453,279 451,284 394,296 409,335 449,324 454,325 452,378 446,383 404,392 416,409 420,421 464,409 479,402 487,395 492,387 495,376 500,311 548,305 541,273 497,274 493,234 538,237 528,203 491,201 483,198 477,174Z"/><path fill="currentColor" d="M1233,666 1252,715 1242,725 1236,728 1224,729 1213,725 1205,717 1200,706 1199,692 1202,684 1209,676 1223,668ZM1325,614 1336,610 1351,612 1366,621 1382,637 1405,667 1415,685 1416,698 1410,705 1396,709 1374,706 1357,696 1341,680 1331,665 1320,639 1319,624ZM947,614 935,606 916,606 899,614 890,622 883,632 880,631 881,603 825,617 824,622 842,624 844,626 842,647 833,693 823,732 821,734 800,735 796,750 891,755 893,740 865,735 876,660 887,639 902,624 905,624 914,634 922,638 937,638 943,635 948,629 950,621ZM1157,619 1151,632 1151,644 1159,652 1165,654 1178,652 1184,643 1182,616 1187,614 1201,614 1212,618 1219,625 1230,653 1229,659 1190,671 1173,680 1164,689 1160,699 1162,716 1170,731 1180,740 1195,746 1215,747 1226,745 1240,739 1255,722 1268,732 1287,738 1313,734 1325,725 1328,715 1319,711 1318,715 1312,720 1303,720 1295,713 1279,681 1259,633 1251,621 1234,606 1217,600 1192,600 1169,608ZM435,600 445,598 446,602 437,605ZM1291,617 1285,635 1286,650 1290,663 1305,687 1328,706 1344,714 1363,720 1402,722 1433,714 1446,706 1451,700 1454,693 1454,681 1446,664 1416,633 1388,613 1361,601 1341,597 1327,597 1306,603ZM1853,602 1868,630 1867,645 1859,655 1732,726 1721,727 1715,725 1705,716 1701,707 1735,688 1737,684 1733,681 1700,700 1697,700 1690,688 1690,676 1698,664 1826,592 1836,591 1842,593ZM427,592 431,591 433,596 430,597ZM440,587 441,593 434,595 432,590ZM443,585 446,586 445,592 441,590ZM1819,585 1818,589 1710,650 1704,653 1701,652 1699,638 1704,632 1711,627 1721,630 1733,627 1771,597 1786,580 1794,582 1800,579 1810,579ZM409,590 409,594 396,616 366,650 336,674 300,695 251,713 164,729 145,730 137,723 131,714 129,696 139,678 172,679 171,682 154,683 186,681 219,676 255,666 288,653 326,631 361,603 388,577 389,573 392,573ZM1659,572 1664,574 1662,580 1657,576ZM394,572 400,566 403,566 419,582 419,585 409,588ZM503,557 502,561 425,592 421,589 422,586 430,585 497,556ZM1430,550 1434,560 1419,564 1417,558 1426,550ZM1030,551 1016,557 1003,566 990,580 977,604 972,620 968,645 968,676 974,700 983,717 996,732 1008,741 1027,750 1056,756 1081,756 1107,750 1119,744 1138,730 1129,674 1131,672 1145,670 1143,657 1058,658 1059,674 1085,675 1089,677 1098,735 1095,737 1064,738 1049,734 1036,727 1023,715 1016,705 1009,690 1005,673 1004,643 1007,619 1014,597 1025,580 1035,571 1046,565 1058,562 1075,562 1085,565 1102,613 1118,613 1115,568 1102,558 1076,548 1049,547ZM486,705 569,720 577,709 563,705 559,700 582,673 603,643 618,615 628,586 632,583 634,596 634,639 623,729 640,731 668,706 708,664 738,625 761,586 764,585 763,601 751,646 739,683 722,724 693,725 686,738 786,749 791,734 768,730 765,728 765,724 789,644 803,563 826,560 827,547 768,547 752,582 728,621 699,658 681,675 679,600 669,547 596,546 594,561 618,563 620,567 610,598 589,637 564,670 537,699 495,697ZM421,545 425,544 426,548 422,550ZM427,530 432,545 428,547 426,543 420,544 420,551 410,555 405,546 403,533ZM479,519 479,524 483,524 483,519ZM1452,511 1457,513 1479,552 1478,555 1457,565 1449,564 1442,558 1430,534 1433,524ZM604,505 604,508 594,520 580,531 565,539 543,546 530,548 519,547 523,534 523,520 531,517 533,513 600,504ZM394,503 395,507 388,528 380,528 379,522 384,506ZM440,494 432,511 429,526 389,530 399,498ZM1487,482 1490,483 1520,536 1519,541 1502,550 1485,550 1461,507 1461,503 1472,490ZM1702,483 1703,491 1694,501 1650,534 1647,533 1644,523 1645,505 1651,493 1660,484 1677,477 1692,478ZM1734,473 1759,482 1779,500 1787,514 1791,528 1791,549 1787,564 1778,580 1764,594 1730,621 1720,623 1713,618 1711,613 1713,606 1722,597 1720,593 1717,593 1705,602 1697,601 1691,595 1691,587 1694,582 1703,575 1702,570 1698,570 1683,581 1676,580 1670,573 1671,564 1684,553 1685,549 1683,547 1680,547 1658,565 1645,572 1639,572 1633,567 1632,558 1640,549 1701,504 1710,492 1710,480 1722,474ZM383,503 376,530 372,530 371,527 348,522 298,515 262,515 231,519 188,530 157,542 115,564 128,557 131,558 130,561 108,575 99,572 89,564 82,548 85,529 106,517 166,492 190,484 227,476 257,473 308,476 351,487ZM595,474 595,476 589,480 533,502 527,500 518,502 523,520 521,540 519,545 515,548 427,585 424,585 403,565 405,560 436,545 431,530 431,518 433,510 443,494 483,483 542,463 569,463 585,468ZM602,472 586,461 566,456 547,456 512,465 498,472 447,487 440,486 410,491 398,490 392,497 388,498 384,497 380,492 375,492 353,480 326,473 294,468 253,466 251,468 212,472 184,479 134,498 88,520 79,526 76,539 77,554 83,567 96,579 110,580 146,558 181,542 204,534 251,525 309,525 382,536 389,540 394,553 394,563 385,568 343,607 323,622 288,643 252,658 228,665 192,671 175,670 173,672 135,674 127,680 127,686 123,695 123,709 126,718 141,735 177,733 245,721 289,707 312,696 346,675 370,655 394,629 406,612 414,596 422,598 434,612 448,609 452,606 451,596 455,586 509,565 512,562 512,556 515,554 532,554 550,551 570,544 586,535 605,517 611,507 611,500 608,498 599,498 553,504 552,501 601,482 603,480ZM1539,432 1555,456 1571,487 1579,508 1583,527 1534,547 1492,474 1490,467ZM1049,405 1087,406 1086,449 1048,448ZM1130,384 1120,390 1147,430 1149,430 1158,423ZM1048,356 1086,355 1087,393 1049,394ZM1732,333 1743,343 1754,360 1767,391 1767,401 1754,419 1721,437 1720,442 1725,443 1752,427 1757,426 1761,437 1759,444 1752,450 1706,475 1680,470 1660,476 1648,486 1639,502 1637,521 1642,539 1631,547 1615,549 1598,547 1591,539 1586,508 1577,484 1545,427 1704,337 1719,331ZM1875,639 1873,625 1854,593 1842,586 1829,585 1822,578 1812,573 1791,573 1798,544 1797,527 1792,510 1786,499 1773,484 1756,473 1738,467 1742,462 1758,454 1766,444 1767,434 1763,419 1772,406 1774,392 1766,370 1753,346 1739,330 1729,325 1716,325 1700,332 1538,423 1484,463 1481,467 1485,475 1468,485 1452,504 1430,517 1424,529 1425,543 1408,557 1409,563 1381,580 1383,583 1386,583 1411,569 1418,572 1441,566 1450,571 1459,571 1485,558 1505,556 1522,546 1525,546 1530,554 1534,555 1581,535 1584,536 1589,548 1598,554 1625,554 1626,567 1634,577 1650,577 1658,587 1668,584 1683,587 1688,602 1695,607 1705,609 1707,622 1694,633 1693,647 1696,658 1689,664 1685,671 1683,685 1685,693 1702,723 1709,729 1719,733 1731,733 1739,730 1863,660 1871,651ZM1064,315 1058,342 1056,344 1037,344 1037,474 1048,474 1049,460 1098,460 1098,381 1102,380 1112,386 1129,355 1175,356 1172,424 1167,456 1160,464 1130,463 1134,475 1157,476 1170,473 1177,465 1182,443 1187,344 1135,343 1134,338 1140,317 1128,315 1125,329 1114,358 1103,377 1099,379 1098,344 1070,344 1069,341 1077,317ZM1351,265 1352,269 1341,305 1327,314 1324,314 1310,289ZM1672,241 1678,251 1676,256 1626,286 1622,287 1614,275 1615,271 1665,241ZM1399,188 1363,192 1362,215 1357,240 1353,238 1347,229 1298,259 1292,260 1273,231 1243,249 1259,276 1260,281 1204,315 1220,343 1276,309 1280,311 1292,331 1292,334 1212,382 1228,410 1314,359 1317,360 1312,373 1288,414 1251,463 1288,476 1322,425 1326,424 1344,455 1360,475 1374,481 1387,480 1414,468 1494,419 1505,407 1509,396 1509,384 1499,354 1464,359 1474,384 1473,392 1466,400 1392,444 1383,445 1379,442 1369,426 1369,422 1421,370 1457,327 1419,320 1391,357 1354,397 1351,396 1345,386 1371,325 1461,271 1446,245 1443,244 1389,277 1386,276 1395,231ZM1717,136 1504,263 1572,378 1599,362 1600,359 1549,275 1548,270 1699,179 1703,181 1739,241 1739,246 1718,258 1684,202 1573,268 1612,334 1615,335 1641,319 1635,310 1636,307 1703,267 1710,265 1731,280 1757,264 1771,251 1775,242 1773,230ZM1635,126 1641,137 1640,140 1545,197 1540,196 1534,186 1537,181 1629,126ZM1653,85 1491,182 1523,236 1685,140ZM1663,32 1660,32 1571,86 1544,67 1518,93 1533,106 1531,110 1436,166 1451,192 1676,57 1674,50Z"/></svg></span>
+    <div class="hdright">
+      <span class="pill wait" id="live"><i></i><span id="liveTxt">…</span></span>
+      <span class="tag demo" id="demoTag" hidden data-i18n="demo">演示</span>
+      <button class="btn sm" id="langBtn" onclick="toggleLang()">EN / 中文</button>
+      <span class="seg hdrseg" id="netSeg">
+        <button data-n="lan" onclick="setNetwork('lan')" data-i18n="lan">局域网</button>
+        <button data-n="local" onclick="setNetwork('local')" data-i18n="localOnly">仅主机</button>
+      </span>
+      <button class="btn sm power" id="btnStop" onclick="quitApp()" title="停止服务" aria-label="停止服务"><svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.3 6.3a9 9 0 1 0 11.4 0"/></svg><span data-i18n="stop">停止服务</span></button>
+    </div>
+  </header>
+
+  <div class="msg" id="msg"></div>
+  <div class="toast" id="toast"></div>
+
+  <!-- 连接 -->
+  <section class="card">
+    <h2 data-i18n="connTitle">连接</h2>
+    <div class="field">
+      <span class="k" data-i18n="btAdapter">蓝牙适配器</span>
+      <select id="adapterSel" onchange="onAdapterChange()"><option value="internal" data-i18n="consoleChip">主机内置芯片</option></select>
+      <span class="autoinline"><span class="k" data-i18n="autoStart">启动时自动连接</span>
+        <label class="sw"><input id="auto" type="checkbox" onchange="setAutostart(this)"><i></i></label></span>
+    </div>
+    <div class="btnrow">
+      <button class="btn pri" id="btnStart" onclick="startRadio()" data-i18n="startRadio">启动</button>
+      <button class="btn" id="btnStopRadio" onclick="postCmd('radio/off')" data-i18n="stopRadio">关闭</button>
+      <button class="btn sm" onclick="findAdapters()" data-i18n="rescan">重新查找</button>
+    </div>
+    <div class="warnbox" id="internalWarn" data-i18n="radioWarn">主机芯片与手柄共用无线电，游戏中建议使用 USB 适配器。</div>
+    <div class="tiny" id="adapterNote" style="margin-top:.7rem"></div>
+  </section>
+
+  <!-- 状态 -->
+  <section class="card">
+    <h2 data-i18n="statusTitle">当前设备</h2>
+    <div class="hero">
+      <div class="devicon" id="devIcon"><svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2" y="13" width="4.5" height="7" rx="2.2"/><rect x="17.5" y="13" width="4.5" height="7" rx="2.2"/></svg></div>
+      <div class="grow">
+        <div class="devname" id="devName">—</div>
+        <div class="devsub" id="devSub">—</div>
+        <div class="addr" id="devAddr"></div>
+      </div>
+      <span class="pill bad" id="connBadge" data-i18n="notConnected">未连接</span>
+    </div>
+    <div class="metrics">
+      <div class="metric"><span data-i18n="adapter">适配器</span><strong id="mAdapter">—</strong></div>
+      <div class="metric"><span data-i18n="quality">音质</span><strong id="mQuality">—</strong></div>
+      <div class="metric"><span data-i18n="signal">信号</span><strong class="sig" id="mSignal"><span class="sigbars" id="mSigBars"><i></i><i></i><i></i><i></i></span><span class="sigval" id="mSigVal">—</span></strong></div>
+    </div>
+    <div class="btnrow">
+      <button class="btn pri big" id="btnConnect" onclick="connectToggle()" data-i18n="connect">连接</button>
+      <button class="btn big" onclick="document.getElementById('devCard').scrollIntoView({behavior:'smooth'})" data-i18n="addDevice">添加耳机/音响</button>
+    </div>
+    <div class="subcard">
+      <div class="volrow">
+        <span class="k" data-i18n="volume">音量</span>
+        <button class="btn sm" onclick="setVolume(-5)" aria-label="－">－</button>
+        <input id="vol" type="range" min="0" max="100" value="60" oninput="volInput(this.value,this)" onchange="volCommit()">
+        <button class="btn sm" onclick="setVolume(5)" aria-label="＋">＋</button>
+        <span class="volnum" id="volTxt">—</span>
+        <span class="qinline"><span class="k" data-i18n="quality">音质</span>
+          <span class="seg" id="qualitySeg">
+            <button data-q="0" onclick="setQuality(0)" data-i18n="normal">普通</button>
+            <button data-q="1" onclick="setQuality(1)" data-i18n="high">高音质</button>
+          </span></span>
+      </div>
+      <div class="tiny" id="volHint" data-i18n="volHint">仅部分耳机/音响支持通过蓝牙调节音量。</div>
+    </div>
+  </section>
+
+  <!-- 设备 -->
+  <section class="card" id="devCard">
+    <h2><span data-i18n="devTitle">耳机/音响</span><span class="spin" id="scanning"></span></h2>
+    <div class="cols">
+      <div>
+        <div class="row"><b data-i18n="paired">已配对</b><span class="grow"></span><button class="btn sm pri" id="btnScan" onclick="scan()" data-i18n="scan">扫描</button></div>
+        <div class="list" id="savedList"></div>
+      </div>
+      <div>
+        <div class="row"><b data-i18n="nearby">附近设备</b><span class="grow"></span><span class="tiny" data-i18n="scanTip">让蓝牙音响/耳机进入配对模式</span></div>
+        <div class="list" id="nearList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 日志与关于 -->
+  <section class="card">
+    <h2 data-i18n="logTitle">日志</h2>
+    <button class="btn sm" id="btnLog" onclick="toggleLog()" data-i18n="showLog">显示日志</button>
+    <pre class="log" id="log" hidden></pre>
+    <div class="tiny" style="margin-top:1.2rem" data-i18n="aboutText">Sono PS5 是一款用于 PS5 的蓝牙音频工具。启动后可在本机或局域网打开此页面。</div>
+  </section>
+
+  <footer>
+    <span>v0.1.0</span>
+    <span class="credit">by <a href="https://space.bilibili.com/455976991" target="_blank" rel="noopener noreferrer">爱折腾的老高</a><span class="fsep">·</span><a href="https://diyforfun.cn/" target="_blank" rel="noopener noreferrer">diyforfun</a></span>
+  </footer>
+</div>
+
+<script>
+window.onerror=function(m,src,line,col){
+  var b=document.createElement("div");
+  b.style.cssText="position:fixed;left:0;right:0;top:0;background:#b91c1c;color:#fff;padding:10px 14px;z-index:9999;font:16px sans-serif;line-height:1.4";
+  b.textContent="界面错误: "+m+" @"+line+":"+col;
+  (document.body||document.documentElement).appendChild(b);
+};
+/* ---------- helpers ---------- */
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+var LANG='zh';try{LANG=localStorage.getItem('aur_lang')||'zh'}catch(e){}
+var I18N={zh:{},en:{
+  subtitle:'PS5 Bluetooth audio console',demo:'Demo',statusTitle:'Current device',
+  connected:'Connected',notConnected:'Not connected',adapter:'Adapter',quality:'Quality',signal:'Signal',
+  connect:'Connect',disconnect:'Disconnect',addDevice:'Add headset',volume:'Volume',
+  volHint:'Some headsets support volume control over Bluetooth.',normal:'Normal',high:'High',
+  autoStart:'Auto-connect on start',lan:'LAN',localOnly:'Console only',
+  devTitle:'Headsets',paired:'Paired',nearby:'Nearby',scan:'Scan',scanTip:'Put the Bluetooth speaker/headset in pairing mode',
+  connTitle:'Connection',btAdapter:'Bluetooth adapter',consoleChip:'Console chip',usbAdapter:'USB adapter',
+  startRadio:'Start',stopRadio:'Stop',rescan:'Rescan',select:'Select',
+  radioWarn:'The console chip shares its radio with controllers. Prefer a USB adapter while gaming.',
+  logTitle:'Log',showLog:'Show log',hideLog:'Hide log',
+  aboutText:'Sono PS5 is a Bluetooth audio tool for PS5. Open this page locally or over the LAN after launch.',
+  stop:'Stop service',done:'OK',off:'Off'
+}};
+var ZH={
+  subtitle:'PS5 蓝牙音频控制台',demo:'演示',statusTitle:'当前设备',
+  connected:'已连接',notConnected:'未连接',adapter:'适配器',quality:'音质',signal:'信号',
+  connect:'连接',disconnect:'断开连接',addDevice:'添加耳机/音响',volume:'音量',
+  volHint:'部分耳机/音响支持通过蓝牙调节音量。',normal:'普通',high:'高音质',
+  autoStart:'启动时自动连接',lan:'局域网',localOnly:'仅主机',
+  devTitle:'耳机/音响',paired:'已配对',nearby:'附近设备',scan:'扫描',scanTip:'让蓝牙音响/耳机进入配对模式',
+  connTitle:'连接',btAdapter:'蓝牙适配器',consoleChip:'主机内置芯片',usbAdapter:'USB 适配器',
+  startRadio:'启动',stopRadio:'关闭',rescan:'重新查找',select:'选择',
+  radioWarn:'主机芯片与手柄共用无线电，游戏中建议使用 USB 适配器。',
+  logTitle:'日志',showLog:'显示日志',hideLog:'隐藏日志',
+  aboutText:'Sono PS5 是一款用于 PS5 的蓝牙音频工具。启动后可在本机或局域网打开此页面。',
+  stop:'停止服务',done:'完成',off:'已关闭'
+};
+for(var zk in ZH)if(I18N.zh[zk]===undefined)I18N.zh[zk]=ZH[zk];
+function t(k){return (I18N[LANG]&&I18N[LANG][k])||I18N.zh[k]||k}
+function applyLang(){
+  document.documentElement.lang=(LANG==='zh'?'zh-CN':'en');
+  var a=document.querySelectorAll('[data-i18n]');
+  for(var i=0;i<a.length;i++)a[i].textContent=t(a[i].getAttribute('data-i18n'));
+  $('langBtn').textContent=(LANG==='zh'?'EN / 中文':'中文 / EN');
+  draw();
+}
+function toggleLang(){LANG=(LANG==='zh'?'en':'zh');try{localStorage.setItem('aur_lang',LANG)}catch(e){}applyLang()}
+
+var MSG_ZH={'radio off':'蓝牙已关闭','radio on':'蓝牙已开启','idle':'空闲','ready':'就绪','scanning':'正在扫描',
+ 'connecting':'正在连接','a paired device is connecting':'已配对设备正在连接','streaming':'正在传输音频',
+ 'connected':'已连接','disconnected':'已断开连接','no device':'没有设备','no devices':'没有设备',
+ 'no connection':'无连接','stopped':'已停止','error':'错误','request failed':'请求失败','ok':'成功',
+ 'busy':'正在处理上一个操作','bad address':'地址格式错误','bad value':'参数不正确','not allowed now':'当前不允许此操作',
+ 'not found':'未找到','method not allowed':'不支持的请求','too many connections':'连接过多',
+ 'the radio is off: start it first':'蓝牙未开启，请先启动','could not connect':'无法连接',
+ 'could not connect; press Connect again':'无法连接，请再按一次连接','setting up audio':'正在建立音频通道',
+ 'scan finished':'扫描完成','stream ended':'音频传输已结束','try again':'请重试',
+ 'the adapter did not answer':'适配器无响应','the controller is busy':'控制器忙',
+ 'the link could not be secured':'无法完成配对加密','radio off: the adapter was removed':'蓝牙已关闭：适配器已移除',
+ 'audio setup failed; press Connect again':'音频通道建立失败，请再按一次连接','the saved USB adapter is not plugged in':'已保存的 USB 适配器未连接'};
+function tr(s){
+  s=String(s||'');
+  if(LANG!=='zh')return s;
+  if(MSG_ZH[s])return MSG_ZH[s];
+  var pairs=[['streaming to ','正在传输音频至 '],['connected to ','已连接到 '],['connecting to ','正在连接 '],['failed to ','操作失败：'],['error: ','错误：']];
+  for(var i=0;i<pairs.length;i++)if(s.indexOf(pairs[i][0])===0)return pairs[i][1]+s.slice(pairs[i][0].length);
+  return s;
+}
+var toastT=null,msgT=null;
+function toast(m){$('toast').textContent=m;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){$('toast').classList.remove('on')},4000)}
+function err(m){$('msg').textContent=m;$('msg').classList.add('on');clearTimeout(msgT);msgT=setTimeout(function(){$('msg').classList.remove('on')},5000)}
+
+/* ---------- demo & API ---------- */
+var DEMO=(location.protocol==='file:'||/[?&]demo=1/.test(location.search));
+if(DEMO)$('demoTag').hidden=false;
+var S={state:'idle',message:'radio off',peer:{name:'',addr:''},volume:-1,quality:0,network:'lan',
+       stream:{rate:0,pps:0,queue_ms:0,packets:0},radio:{on:false,adapter:'internal',device:'',autostart:false,foreign_requests:0}};
+var DEV=[],ADAPTERS=null,since=0,logOn=false,volDrag=false,activeVol=null,volTimer=null;
+
+var VENDORS={0x0a12:'CSR',0x0bda:'Realtek',0x8087:'Intel',0x0cf3:'Qualcomm Atheros',0x0489:'Foxconn',
+  0x04ca:'Lite-On',0x13d3:'IMC Networks',0x0a5c:'Broadcom',0x0b05:'ASUS',0x2357:'TP-Link',0x0930:'Toshiba',
+  0x1286:'Marvell',0x04e8:'Samsung',0x0e8d:'MediaTek',0x1131:'Integrated System Solution',0x0a8d:'Motorola'};
+function realName(t){return t&&!/^(product|vendor) 0x/i.test(t)}
+function hex4(n){return ('000'+n.toString(16)).slice(-4)}
+function adapterName(a){
+  if(realName(a.product))return a.product;
+  var maker=realName(a.vendor)?a.vendor:(VENDORS[a.vid]||(LANG==='zh'?'未知厂商':'Unknown'));
+  return maker+(LANG==='zh'?' 蓝牙适配器':' Bluetooth adapter');
+}
+function mock(method,path){
+  if(path==='/api/status')return JSON.parse(JSON.stringify(S));
+  if(path==='/api/devices')return JSON.parse(JSON.stringify(DEV));
+  if(path==='/api/adapters')return JSON.parse(JSON.stringify(ADAPTERS||{internal:true,external:[
+    {device:'ugen1.2',vid:0x0a12,pid:0x0001,'class':224,product:'product 0x0001',vendor:'vendor 0x0a12'},
+    {device:'ugen1.5',vid:0x0bda,pid:0x8771,'class':224,product:'RTL8761BU',vendor:'Realtek'},
+    {device:'ugen2.1',vid:0x0bda,pid:0x8153,'class':2,product:'USB 10/100/1G LAN',vendor:'Realtek'},
+    {device:'ugen2.2',vid:0x054c,pid:0x0ce6,'class':8,product:'DualSense Wireless Controller',vendor:'Sony Interactive Entertainment'}]}));
+  if(path==='/api/log')return {text:'',next:0};
+  if(method==='POST'&&path.indexOf('/api/connect?')===0){
+    var m=/[?&]addr=([^&]+)/.exec(path);
+    if(m){
+      var a=decodeURIComponent(m[1]);
+      for(var i=0;i<DEV.length;i++)if(DEV[i].addr===a){
+        DEV[i].bonded=true;DEV[i].connected=true;
+        S.peer={name:DEV[i].name,addr:a,cod:DEV[i].cod,rssi:DEV[i].rssi};
+      }
+      S.state='streaming';S.message='streaming';S.volume=60;
+    }
+  }
+  if(method==='POST'&&path==='/api/disconnect'){
+    S.state='idle';S.message='disconnected';S.peer={name:'',addr:''};
+    for(var i=0;i<DEV.length;i++)DEV[i].connected=false;
+  }
+  if(method==='POST'&&path.indexOf('/api/forget?')===0){
+    var f=/[?&]addr=([^&]+)/.exec(path);
+    if(f){
+      var fa=decodeURIComponent(f[1]);
+      DEV=DEV.filter(function(d){return d.addr!==fa});
+    }
+  }
+  return {ok:true};
+}
+function api(method,path,cb){
+  if(DEMO){setTimeout(function(){cb(mock(method,path),{status:200})},100);return}
+  var x=new XMLHttpRequest();
+  x.open(method,path,true);x.timeout=4000;
+  if(method==='POST')x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
+  x.onreadystatechange=function(){if(x.readyState!==4)return;var j=null;try{j=JSON.parse(x.responseText)}catch(e){}cb(j,{status:x.status})};
+  x.onerror=function(){cb(null,{status:0})};
+  x.send();
+}
+function postCmd(cmd,params,silent){
+  api('POST','/api/'+cmd+(params?'?'+params:''),function(j){
+    if(!j){err(tr('request failed'));return}
+    if(!j.ok){err(tr(j.message||'request failed'));return}
+    if(!silent)toast(t('done'));
+    if(cmd==='quit'){toast(LANG==='zh'?'Sono 已停止':'Sono stopped');setTimeout(function(){location.reload()},1500);return}
+    refresh();
+  });
+}
+function setVolume(delta){
+  var v=Math.max(0,Math.min(100,Number($('vol').value)+delta));
+  $('vol').value=v;$('volTxt').textContent=v+'%';postCmd('volume','v='+v,true);
+}
+if(DEMO){
+  DEV=[{addr:'A0:11:B2:33:C4:D5',name:'WH-1000XM5',rssi:-42,bonded:true,connected:false,other:false,cod:0x240904},
+       {addr:'38:18:4C:9E:27:16',name:'NDZ-03-GA',rssi:-65,bonded:true,connected:false,other:false,cod:0},
+       {addr:'5C:8B:90:20:14:EF',name:'JBL Flip 5',rssi:-71,bonded:false,connected:false,other:false,cod:0x240820}];
+  S.volume=60;
+}
+
+/* ---------- render ---------- */
+function stateInfo(s){
+  if(s==='streaming')return {cls:'ok',text:LANG==='zh'?'正在传输音频':'Streaming'};
+  if(s==='scanning')return {cls:'wait',text:LANG==='zh'?'正在扫描':'Scanning'};
+  if(s==='connecting')return {cls:'wait',text:LANG==='zh'?'正在连接':'Connecting'};
+  if(s==='idle'||s==='ready')return {cls:'',text:LANG==='zh'?'就绪':'Ready'};
+  return {cls:'bad',text:tr(s)};
+}
+function segSelect(id,attr,val){
+  var box=$(id);if(!box)return;var b=box.querySelectorAll('button');
+  for(var i=0;i<b.length;i++)b[i].classList.toggle('on',b[i].getAttribute(attr)==String(val));
+}
+function draw(){
+  var si=stateInfo(S.state);
+  $('live').className='pill '+si.cls;$('liveTxt').textContent=si.text;
+  var peer=S.peer||{name:'',addr:''};
+  var linked=S.state==='streaming'||S.state==='connecting'||S.state==='connected';
+  var me=null;for(var i=0;i<DEV.length;i++)if(DEV[i].addr===peer.addr){me=DEV[i];break}
+  var iconDev=me||{name:peer.name,cod:peer.cod};
+  if(!iconDev.cod&&peer.cod)iconDev.cod=peer.cod;
+  if($('devIcon'))$('devIcon').innerHTML=devIcon(iconDev);
+  $('devName').textContent=peer.name||(LANG==='zh'?'未连接设备':'No headset');
+  $('devSub').textContent=tr(S.message);
+  $('devAddr').textContent=peer.addr||'';
+  var cb=$('connBadge');
+  cb.className='pill '+(linked?'ok':'bad');
+  cb.textContent=linked?t('connected'):t('notConnected');
+  $('mAdapter').textContent=S.radio&&S.radio.on?(S.radio.adapter==='external'?(S.radio.device||'USB'):t('consoleChip')):t('off');
+  $('mQuality').textContent=S.quality===1?t('high'):t('normal');
+  var sig=peer.rssi;
+  if(typeof sig!=='number'||sig<=-128||sig>=0)sig=me?me.rssi:-128;
+  paintSig('mSigBars','mSigVal',sig);
+  var v=S.volume;
+  if(!volDrag&&v>=0)$('vol').value=v;
+  $('vol').disabled=v<0;
+  $('volTxt').textContent=v>=0?v+'%':'—';
+  $('volHint').textContent=v<0?(LANG==='zh'?'此耳机/音响不支持绝对音量，请用设备按键调节。':'No absolute volume; use the device buttons.'):t('volHint');
+  segSelect('qualitySeg','data-q',S.quality);segSelect('netSeg','data-n',S.network);
+  syncAdapterSelect();
+  $('auto').checked=!!(S.radio&&S.radio.autostart);
+  $('btnStart').disabled=!!(S.radio&&S.radio.on);
+  $('btnStopRadio').disabled=!(S.radio&&S.radio.on);
+  $('btnConnect').textContent=linked?t('disconnect'):t('connect');
+  $('btnConnect').disabled=S.state==='connecting'||S.state==='scanning';
+  $('scanning').classList.toggle('on',S.state==='scanning');
+  drawDevs();
+}
+// dBm -> 0..4 bars. -50 and stronger is full, -90 and weaker is empty.
+function sigLevel(rssi){
+  if(typeof rssi!=='number'||rssi<=-128||rssi>=0)return 0;
+  if(rssi>=-55)return 4;
+  if(rssi>=-67)return 3;
+  if(rssi>=-78)return 2;
+  return 1;
+}
+function sigHtml(rssi,cls){
+  var n=sigLevel(rssi),bars='';
+  for(var i=0;i<4;i++)bars+='<i'+(i<n?' class="on"':'')+'></i>';
+  var weak=n>0&&n<=2?' weak':'';
+  var txt=(typeof rssi==='number'&&rssi>-128&&rssi<0)?rssi+' dBm':'—';
+  return '<span class="sigbars'+weak+(cls?' '+cls:'')+'">'+bars+'</span>'+(txt==='—'?' <span class="sigval">—</span>':' <span class="sigval">'+txt+'</span>');
+}
+function paintSig(barId,valId,rssi){
+  var box=$(barId);if(!box)return;
+  var n=sigLevel(rssi),bars=box.querySelectorAll('i');
+  for(var i=0;i<bars.length;i++)bars[i].className=(i<n?'on':'');
+  box.className='sigbars'+(n>0&&n<=2?' weak':'');
+  $(valId).textContent=(typeof rssi==='number'&&rssi>-128&&rssi<0)?rssi+' dBm':'—';
+}
+// Class-of-Device audio/video minor class: 1/2/9/10 are headsets/headphones,
+// 8/16/24 are loudspeakers. When the class is unknown, only a clearly
+// headset-like name earns the headset icon; everything else is a speaker.
+function isSpeaker(d){
+  var cod=Number(d.cod)||0;
+  var minor=(cod>>2)&0x3f;
+  if(minor===8||minor===16||minor===24)return true;
+  if(minor===1||minor===2||minor===9||minor===10)return false;
+  if(/speaker|soundbar|音箱|音响/i.test(d.name||''))return true;
+  if(/headset|headphone|earbud|buds|airpods|耳机|耳麦/i.test(d.name||''))return false;
+  // Unknown class and no hint: most Bluetooth audio devices here are speakers.
+  return true;
+}
+var ICO_HEAD='<svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2" y="13" width="4.5" height="7" rx="2.2"/><rect x="17.5" y="13" width="4.5" height="7" rx="2.2"/></svg>';
+var ICO_SPK='<svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2.5"/><circle cx="12" cy="15" r="3.6"/><circle cx="12" cy="6.8" r="1.2"/></svg>';
+function devIcon(d){return isSpeaker(d)?ICO_SPK:ICO_HEAD}
+function rowHtml(d){
+  var here=!!(S.peer&&S.peer.addr===d.addr);
+  var linked=here&&(S.state==='streaming'||S.state==='connecting'||S.state==='connected');
+  var action=linked
+    ? '<button class="btn sm connected" disabled>'+t('connected')+'</button>'
+    : '<button class="btn sm pri" onclick="connectDev(\''+esc(d.addr)+'\')">'+t('connect')+'</button>';
+  // an in-use headset cannot be removed; idle paired ones can
+  var del=(d.bonded&&!linked)?'<button class="btn sm danger" onclick="forgetDev(\''+esc(d.addr)+'\')">×</button>':'';
+  return '<div class="item'+(here?' here':'')+'"><div class="ico">'+devIcon(d)+'</div>'+
+    '<div class="grow"><b>'+esc(d.name||d.addr)+'</b><small>'+esc(d.addr)+(d.rssi>-128&&d.rssi<0?' <span class="rssi">· '+sigHtml(d.rssi)+'</span>':'')+'</small></div>'+
+    action+del+'</div>';
+}
+function drawDevs(){
+  var saved=DEV.filter(function(d){return d.bonded});
+  var near=DEV.filter(function(d){return !d.bonded&&!d.other});
+  $('savedList').innerHTML=saved.length?saved.map(rowHtml).join(''):'<div class="empty">'+(LANG==='zh'?'暂无已配对设备。':'No paired devices.')+'</div>';
+  $('nearList').innerHTML=near.length?near.map(rowHtml).join(''):'<div class="empty">'+(LANG==='zh'?'没有发现新设备。':'No new devices.')+'</div>';
+}
+function fillAdapterSelect(){
+  var sel=$('adapterSel');if(!sel)return;
+  var keep=sel.value;
+  // original rule: Bluetooth class (0xe0) or vendor specific (0xff) only
+  var list=(ADAPTERS&&ADAPTERS.external?ADAPTERS.external:[]).filter(function(a){return a['class']===224||a['class']===255});
+  var html='<option value="internal" data-i18n="consoleChip">'+esc(t('consoleChip'))+'</option>',seen={};
+  for(var i=0;i<list.length;i++){
+    var a=list[i],n=adapterName(a);seen[n]=(seen[n]||0)+1;
+    html+='<option value="external:'+esc(a.device)+'">'+esc(n+(seen[n]>1?' #'+seen[n]:'')+' ('+hex4(a.vid)+':'+hex4(a.pid)+', '+a.device+')')+'</option>';
+  }
+  sel.innerHTML=html;
+  var want=(S.radio&&S.radio.on&&S.radio.adapter==='external'&&S.radio.device)?'external:'+S.radio.device:'';
+  if(want)sel.value=want;
+  else if(keep){try{sel.value=keep}catch(e){}}
+  onAdapterChange();
+  $('adapterNote').textContent=list.length?'':(LANG==='zh'?'未找到蓝牙音频适配器。':'No Bluetooth audio adapter found.');
+}
+function syncAdapterSelect(){
+  var sel=$('adapterSel');if(!sel)return;
+  if(S.radio&&S.radio.on){
+    var want=S.radio.adapter==='external'?('external:'+(S.radio.device||'')):'internal';
+    var found=false;
+    for(var i=0;i<sel.options.length;i++)if(sel.options[i].value===want)found=true;
+    if(!found&&S.radio.adapter==='external'){
+      var opt=document.createElement('option');opt.value=want;opt.textContent=t('usbAdapter')+' ('+S.radio.device+')';
+      sel.appendChild(opt);
+    }
+    sel.value=want;
+  }
+  onAdapterChange();
+}
+function onAdapterChange(){
+  var sel=$('adapterSel');if(!sel)return;
+  var ext=(sel.value||'').indexOf('external:')===0;
+  $('internalWarn').style.display=ext?'none':'';
+}
+
+/* ---------- actions ---------- */
+function afterConnect(){
+  // the radio thread creates the bond slightly after the command is queued
+  setTimeout(refresh,900);setTimeout(refresh,2200);
+}
+function busyState(){return S.state==='streaming'||S.state==='connecting'||S.state==='scanning'}
+function waitIdle(cb,tries){
+  tries=tries||0;
+  api('GET','/api/status',function(j){
+    if(j&&(j.state==='idle'||j.state==='ready')){cb();return}
+    if(tries<20){setTimeout(function(){waitIdle(cb,tries+1)},300)}
+    else{err(LANG==='zh'?'切换超时，请点「断开连接」后重试':'Switch timed out: disconnect and retry')}
+  });
+}
+function connectAddr(addr){
+  api('POST','/api/connect?addr='+encodeURIComponent(addr),function(j){
+    if(!j||!j.ok){err(tr((j&&j.message)||'request failed'));return}
+    toast(t('done'));afterConnect();refresh();
+  });
+}
+function connectToggle(){
+  if(busyState()){postCmd('disconnect');return}
+  var first=(DEV.filter(function(d){return d.bonded})[0]||{}).addr||'';
+  if(!first){err(LANG==='zh'?'请先配对耳机/音响':'Pair a device first');return}
+  connectAddr(first);
+}
+function connectDev(addr){
+  if(busyState()){
+    // the state machine refuses connect while streaming/connecting;
+    // drop the current link first, then connect once the radio is idle again
+    api('POST','/api/disconnect',function(j){
+      if(!j||!j.ok){err(tr((j&&j.message)||'request failed'));return}
+      toast(LANG==='zh'?'正在切换设备…':'Switching device…');
+      waitIdle(function(){connectAddr(addr)});
+    });
+  }else{
+    connectAddr(addr);
+  }
+}
+function forgetDev(addr){postCmd('forget','addr='+encodeURIComponent(addr))}
+function scan(){$('btnScan').disabled=true;postCmd('scan','',true);setTimeout(function(){$('btnScan').disabled=false;refresh()},6000)}
+function setQuality(q){postCmd('quality','v='+q,true);S.quality=q;draw()}
+function volInput(v,el){volDrag=true;activeVol=el;$('volTxt').textContent=v+'%';clearTimeout(volTimer)}
+function volCommit(){
+  var v=activeVol?activeVol.value:$('vol').value;volDrag=false;activeVol=null;
+  postCmd('volume','v='+v,true);
+}
+function setAutostart(el){postCmd('autostart','on='+(el.checked?'1':'0'),true)}
+function setNetwork(v){postCmd('network','v='+v,true);S.network=v;draw()}
+function findAdapters(){api('GET','/api/adapters',function(j){if(j){ADAPTERS=j;fillAdapterSelect()}})}
+function startRadio(){
+  var sel=$('adapterSel'),val=sel?sel.value:'internal';
+  if(!val){err(LANG==='zh'?'请先选择适配器。':'Select an adapter first.');return}
+  var args=val.indexOf('external:')===0
+    ? 'adapter=external&dev='+encodeURIComponent(val.slice(9))
+    : 'adapter=internal';
+  api('POST','/api/radio/on?'+args,function(j){
+    if(!j||!j.ok){err(tr((j&&j.message)||'request failed'));return}
+    toast(t('done'));refresh();
+  });
+}
+function toggleLog(){
+  logOn=!logOn;
+  $('log').hidden=!logOn;
+  $('btnLog').textContent=logOn?t('hideLog'):t('showLog');
+  if(logOn)pullLog();
+}
+function pullLog(){
+  api('GET','/api/log?since='+since,function(j){
+    if(!j)return;
+    if(j.text){$('log').textContent+=j.text;$('log').scrollTop=$('log').scrollHeight}
+    if(typeof j.next==='number')since=j.next;
+  });
+}
+function quitApp(){postCmd('quit','',true)}
+function refresh(){
+  api('GET','/api/status',function(j){if(j&&j.state){S=j;draw()}});
+  api('GET','/api/devices',function(j){if(Array.isArray(j)){DEV=j;draw()}});
+  if(logOn)pullLog();
+}
+
+/* ---------- init ---------- */
+applyLang();
+findAdapters();
+refresh();
+setInterval(refresh,1500);
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){$('msg').classList.remove('on');$('toast').classList.remove('on')}});
+</script>
+</body>
+</html>

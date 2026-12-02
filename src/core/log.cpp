@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/ports/log.hpp"
+
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
+
+namespace sono
+{
+
+namespace
+{
+
+std::atomic<ILogSink*> s_sink{nullptr};
+
+} // namespace
+
+void setLogSink(ILogSink* sink)
+{
+    s_sink.store(sink);
+}
+
+void flushLog()
+{
+    if (ILogSink* sink = s_sink.load())
+    {
+        sink->flush();
+    }
+}
+
+#define SONO_FORMAT(method)                                                                                           \
+    ILogSink* sink = s_sink.load();                                                                                    \
+    if (sink == nullptr)                                                                                               \
+        return;                                                                                                        \
+    char text[512];                                                                                                    \
+    va_list args;                                                                                                      \
+    va_start(args, fmt);                                                                                               \
+    std::vsnprintf(text, sizeof text, fmt, args);                                                                      \
+    va_end(args);                                                                                                      \
+    sink->method(text)
+
+void logLine(const char* fmt, ...)
+{
+    SONO_FORMAT(line);
+}
+
+void notify(const char* fmt, ...)
+{
+    SONO_FORMAT(notify);
+}
+
+} // namespace sono
