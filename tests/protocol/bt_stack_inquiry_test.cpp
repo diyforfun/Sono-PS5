@@ -22,7 +22,8 @@ InquiryDevice device(std::uint8_t last, const char* name, std::uint32_t cod = 0x
 
 TEST_F(BtFixture, ScanFindsDevicesAndStopsWhenTheInquiryEnds)
 {
-    controller.inquiryDevices = {device(0x41, "Creative Pebble"), device(0x42, "Sony SRS")};
+    const auto first = device(0x41, "Creative Pebble");
+    controller.inquiryDevices = {first, device(0x42, "Sony SRS")};
     startExternal();
 
     const auto t0 = clock.nowMs();
@@ -32,6 +33,8 @@ TEST_F(BtFixture, ScanFindsDevicesAndStopsWhenTheInquiryEnds)
     EXPECT_EQ("Creative Pebble", stack.devices()[0].name);
     EXPECT_EQ(-50, stack.devices()[0].rssi);
     EXPECT_EQ(0x240404u, stack.devices()[0].classOfDevice);
+    // Kept with the bond: a connected device no longer answers inquiries.
+    EXPECT_EQ(0x240404u, bonds.loadClass(first.address));
     EXPECT_TRUE(sink.has("scan: 10 s"));
     EXPECT_TRUE(sink.has("scan: 2 device(s)"));
     EXPECT_TRUE(sink.has("found 00:11:22:AA:BB:41 'Creative Pebble' ("));

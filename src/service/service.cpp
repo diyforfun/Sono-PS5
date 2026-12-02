@@ -24,6 +24,11 @@ namespace
 
 constexpr int kScanMilliseconds = 30000;
 constexpr std::size_t kMaxListed = 32;
+// How long an idle radio waits before paging the last speaker again. A
+// speaker that powers on after rest mode should be picked up in a few
+// seconds; a failed page takes up to eight seconds by itself, so three
+// seconds of gap keeps the retry useful without hammering the controller.
+constexpr int kReconnectSeconds = 3;
 
 bool validNode(std::string_view node)
 {
@@ -97,6 +102,9 @@ Service::PostResult Service::post(std::string_view command, std::string_view add
     else if (command == "disconnect")
     {
         m_disconnectRequested.store(true);
+        // An explicit stop from the page is a decision, not a lost link: do
+        // not page the device back behind the user's back.
+        m_autoReconnect.store(false);
         return PostResult::Ok;
     }
     else if (command == "uninstall-shortcut")
@@ -278,6 +286,11 @@ Service::PostResult Service::setAutostart(std::string_view on)
         m_saved.pid = m_adapterPid;
     }
     m_saved.autostart = on == "1";
+    // Turning the switch on while the radio is up should reconnect as well;
+    // turning it off stops the idle retry immediately. The radio thread
+    // handles the timing when it picks up the flag.
+    m_autoReconnect = m_saved.autostart && m_radioOn;
+    m_reconnectNow.store(true);
     if (!m_settings.save(m_saved))
     {
         logLine("settings: could not save the settings file");
@@ -521,8 +534,7 @@ void Service::publishDevices()
 
 // Names the unnamed entries from their bonds, and appends the bonded devices
 // that are not in the list yet.
-void Service::addBondedDevices(std::vector<DeviceInfo>& devices,
-                               const std::map<std::string, DeviceInfo>& known)
+void Service::addBondedDevices(std::vector<DeviceInfo>& devices, const std::map<std::string, DeviceInfo>& known)
 {
     const std::vector<BondEntry> bonds = m_radio.bonds();
 
@@ -533,6 +545,10 @@ void Service::addBondedDevices(std::vector<DeviceInfo>& devices,
             if (info.name.empty() && info.address == addressString(bond.peer))
             {
                 info.name = bond.name;
+                if (info.cod == 0)
+                {
+                    info.cod = bond.classOfDevice;
+                }
             }
         }
     }
@@ -555,6 +571,7 @@ void Service::addBondedDevices(std::vector<DeviceInfo>& devices,
         info.name = bond.name;
         info.bonded = true;
         info.connected = m_current == bond.peer;
+        info.cod = bond.classOfDevice;
         const auto it = known.find(address);
         if (it != known.end())
         {
@@ -596,6 +613,25 @@ bool Service::checkResumeSignal()
     logLine("service: resumed after rest mode");
     discardQuitRequestedFlag();
     restartServerIfFailed();
+    // A console that slept with the speaker on comes back with the speaker
+    // switched off. Its pairing is still saved, so keep paging it until the
+    // user switches it on again. The idle loop does the actual retry.
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_radioOn)
+        {
+            // Rest mode re-enumerates USB devices. The fd held by the HCI
+            // transport is stale on the other side of the wake, even though
+            // the web server and the process are still alive. Reopen it
+            // before trying to page the speaker again.
+            m_reopenRadio.store(true);
+            if (m_saved.autostart)
+            {
+                m_autoReconnect.store(true);
+                m_nextReconnect = std::chrono::steady_clock::now();
+            }
+        }
+    }
     return true;
 }
 
@@ -856,6 +892,14 @@ bool Service::openRadio(const std::string& node)
         m_adapterPid = known && !node.empty() ? usb.pid : 0;
     }
     setState(State::Idle, "ready");
+    // autostart is the page's "connect at start" switch. Keep its intent for
+    // the whole run: if the speaker drops out (rest mode, battery, range),
+    // page it again while idle until it comes back or the user stops us.
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_autoReconnect = m_saved.autostart;
+    }
+    m_nextReconnect = std::chrono::steady_clock::now() + std::chrono::seconds(kReconnectSeconds);
     reconnectLastPeer();
     return true;
 }
@@ -871,7 +915,60 @@ void Service::closeRadio()
         std::lock_guard<std::mutex> lock(m_mutex);
         m_radioOn = false;
     }
+    m_autoReconnect.store(false);
     setState(State::Idle, "radio off");
+}
+
+void Service::reopenRadio()
+{
+    std::string node;
+    std::uint16_t vid = 0, pid = 0;
+
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        node = m_adapterNode;
+        vid = m_adapterVid;
+        pid = m_adapterPid;
+    }
+    logLine("radio: reopening the controller after a USB reset");
+    closeRadio();
+
+    // An external adapter comes back under a different /dev/ugenX.Y node
+    // after rest mode. Find it by the VID/PID saved when we opened it.
+    if (!node.empty() && vid != 0)
+    {
+        bool found = false;
+        for (const UsbDevice& adapter : m_usb.adapters())
+        {
+            if (adapter.vid == vid && adapter.pid == pid)
+            {
+                if (adapter.node != node)
+                {
+                    logLine("radio: the adapter moved from %s to %s", node.c_str(), adapter.node.c_str());
+                }
+                node = adapter.node;
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            logLine("radio: the saved adapter (%04x:%04x) is not enumerated yet", vid, pid);
+        }
+    }
+    if (!openRadio(node))
+    {
+        // Retry for a short window, like the boot-time autostart: the USB
+        // tree can take a moment to come back after a wake.
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_autostartPending = true;
+        m_autostartNotified = false;
+        m_autostartDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    }
+    else
+    {
+        publishDevices();
+    }
 }
 
 void Service::loadSettings()
@@ -971,6 +1068,42 @@ void Service::reconnectLastPeer()
         return;
     }
     logLine("radio: paging the last connected device %s", last.c_str());
+    if (post("connect", last) != PostResult::Ok)
+    {
+        logLine("radio: could not start the automatic reconnect");
+    }
+}
+
+void Service::maybeAutoReconnect()
+{
+    if (!m_autoReconnect.load())
+    {
+        return;
+    }
+    if (currentState() != State::Idle || !radioIsOn())
+    {
+        return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    // A switch flipped on the page asks for an immediate attempt.
+    const bool nowRequested = m_reconnectNow.exchange(false);
+    if (!nowRequested && now < m_nextReconnect)
+    {
+        return;
+    }
+    m_nextReconnect = now + std::chrono::seconds(kReconnectSeconds);
+
+    std::string last;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        last = m_saved.lastPeer;
+    }
+    BdAddr peer{};
+    if (last.empty() || !parseAddress(last, peer) || !m_radio.hasBond(peer))
+    {
+        return;
+    }
+    logLine("radio: paging the last connected device %s again", last.c_str());
     if (post("connect", last) != PostResult::Ok)
     {
         logLine("radio: could not start the automatic reconnect");
@@ -1122,6 +1255,19 @@ bool Service::run(bool capturing)
             if (m_radio.linkUp())
             {
                 runSession(capturing, nullptr);
+            }
+            else if (m_reopenRadio.exchange(false) || m_radio.broken())
+            {
+                // The USB adapter was re-enumerated by rest mode (or
+                // unplugged): all HCI commands now fail with ENOTTY. Paging
+                // it again would only fill the log, so open it afresh.
+                reopenRadio();
+            }
+            else
+            {
+                // Nothing dialled in. A speaker that powered off during rest
+                // mode and is now back waits to be paged, so do it ourselves.
+                maybeAutoReconnect();
             }
             break;
         }

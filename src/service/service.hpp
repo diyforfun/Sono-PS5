@@ -159,8 +159,7 @@ class Service final
     void setState(State state, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
     Pending takePending();
     void publishDevices();
-    void addBondedDevices(std::vector<DeviceInfo>& devices,
-                          const std::map<std::string, DeviceInfo>& known);
+    void addBondedDevices(std::vector<DeviceInfo>& devices, const std::map<std::string, DeviceInfo>& known);
     void announceVolume();
     // At start, before the web server: takes the saved settings.
     void loadSettings();
@@ -179,12 +178,20 @@ class Service final
     void rememberLastPeer(const BdAddr& peer);
     void forgetLastPeer(const BdAddr& peer);
     void reconnectLastPeer();
+    // While idle, page the last paired device again if autostart is on. A
+    // console waking from rest mode and a speaker that powers on later both
+    // leave us idle with nothing dialling in, so this keeps trying until the
+    // device answers or the user asks for something else.
+    void maybeAutoReconnect();
     // One connection from start to end; `address` null = a device dialled in.
     void runSession(bool capturing, const BdAddr* address);
     // Opens the controller (empty node = the console's chip); false, with the
     // reason shown, when it does not start.
     bool openRadio(const std::string& node);
     void closeRadio();
+    // Closes a controller whose USB device was re-enumerated by rest mode,
+    // finds the adapter again (its /dev node may have changed) and opens it.
+    void reopenRadio();
 
     // the state and the radio flag, for the radio thread
     State currentState();
@@ -231,6 +238,18 @@ class Service final
     // Remember the previous tick so the final batch of inquiry results is
     // published even after scanAsyncActive() flips back to false.
     bool m_scanWasActive = false;
+    // Next moment at which an idle radio may page the last device again.
+    std::chrono::steady_clock::time_point m_nextReconnect{};
+    // Keep paging the last paired device while idle, so a speaker that was
+    // switched off by rest mode (or simply turned off) is picked up again as
+    // soon as it comes back. Off after an explicit Disconnect or StopRadio.
+    std::atomic<bool> m_autoReconnect{false};
+    // Set from the web thread when autostart is switched on; the radio thread
+    // clears it and brings the next page forward.
+    std::atomic<bool> m_reconnectNow{false};
+    // Set by the wake-up handler (and by the transport itself) so the radio
+    // thread reopens the controller instead of paging a stale HCI device.
+    std::atomic<bool> m_reopenRadio{false};
     std::atomic<int> m_peerRssi{-128}; // live link signal, read in tick() on the radio thread
 
     // Boot-time autostart that could not find its USB adapter yet. Retried

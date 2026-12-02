@@ -27,6 +27,10 @@ struct BondEntry
 {
     BdAddr peer{};
     std::string name;
+    // Class of Device learned during an inquiry. A connected device does not
+    // answer inquiries, so keeping it lets the page tell headphones from
+    // speakers after a restart without asking the device again.
+    std::uint32_t classOfDevice = 0;
 };
 
 class IBondStore
@@ -45,6 +49,11 @@ class IBondStore
     // Empty when no name was saved.
     virtual std::string loadName(const BdAddr& peer) = 0;
     virtual void saveName(const BdAddr& peer, const std::string& name) = 0;
+
+    // The class of device seen in an inquiry, 0 when unknown. Like the name,
+    // it belongs to the device rather than to one adapter.
+    virtual std::uint32_t loadClass(const BdAddr& peer) = 0;
+    virtual void saveClass(const BdAddr& peer, std::uint32_t classOfDevice) = 0;
 
     // the devices paired with this adapter, with their names
     virtual std::vector<BondEntry> list(const BdAddr& local) = 0;

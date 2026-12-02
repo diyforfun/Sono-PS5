@@ -15,6 +15,7 @@ class MockRadio : public IRadio
   public:
     MOCK_METHOD(bool, open, (const std::string& node), (override));
     MOCK_METHOD(std::string, openError, (), (override));
+    MOCK_METHOD(bool, broken, (), (const, override));
     MOCK_METHOD(void, close, (), (override));
     MOCK_METHOD(void, setTick, (std::function<void()> tick), (override));
     MOCK_METHOD(void, setStreamObserver, (StreamObserver observer), (override));
@@ -49,6 +50,7 @@ class MockRadio : public IRadio
     {
         ON_CALL(*this, volume()).WillByDefault(::testing::Return(-1));
         ON_CALL(*this, linkRssi()).WillByDefault(::testing::Return(-128));
+        ON_CALL(*this, broken()).WillByDefault(::testing::Return(false));
     }
 };
 

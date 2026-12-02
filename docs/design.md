@@ -37,6 +37,8 @@
 | 同一时间只运行一个副本（在 `/data/sono/sono.lock` 上使用 `flock`）；新副本通过进程名查找旧副本（`thr_set_name`/`sysctl(KERN_PROC_PROC)`）并要求其退出（`SIGTERM`）| 再次发送 ELF 会替换正在运行的程序；按进程名查找在其 Web 服务器启动之前就能生效，不像 HTTP 探测 |
 | Web 服务器使用固定端口（8686），而不是带备用的端口范围 | 主屏幕条目始终指向 8686；备用端口会让它悄悄失配。`start()` 已经每 2 秒重试一次，这也覆盖了端口被其他程序短暂占用的情况 |
 | 主屏幕条目通过系统安装器注册，并使用标记文件（[第 15 节](program.md#15-home-screen-entry)）| 只在此前未被接受时才重试 |
+| 两阶段构建，把 stage 1 嵌进 stage 2，运行时存为 `/data/sono/sono.elf`（[第 16 节](program.md#16-自启动副本休眠恢复)）| 主屏幕图标在 payload 未运行时能靠浏览器 AppCache 打开缓存页面，再让 elfldr 启动这份副本；单次发送 ELF 即可完成安装和更新 |
+| HCI 控制传输遇到 `ENOTTY`/`EBADF`/`ENODEV`/`EIO` 就标记传输失效，唤醒时主动重开适配器（[第 16 节](program.md#16-自启动副本休眠恢复)）| 休眠会重新枚举 USB；在失效的 ugen 描述符上持续寻呼只会刷日志，重开才能恢复自动回连 |
 | PC 端用 CMake 构建（普通、线程和地址 sanitizer），主机端用 Makefile 构建 | 两种构建使用不同的编译器和标志；测试位于 PC 端构建中 |
 | 除 `third_party` 外全部使用 `clang-format`（Microsoft 风格，指针靠左，始终使用花括号）| 统一风格，减少评审噪音 |
 

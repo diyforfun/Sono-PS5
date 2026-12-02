@@ -36,6 +36,12 @@ class IRadio
     virtual bool open(const std::string& node) = 0;
     // Why the last open() failed, in words for the user; empty when there is no particular reason.
     virtual std::string openError() = 0;
+    // True when the controller's USB device has gone away and the radio has
+    // to be opened again (rest mode re-enumeration).
+    virtual bool broken() const
+    {
+        return false;
+    }
     // Releases the controller (the console's own chip is left in a state its stack can use).
     virtual void close() = 0;
     // `tick` is called about once a second, from inside poll().
@@ -110,6 +116,10 @@ class Radio final : public IRadio
 
     bool open(const std::string& node) override;
     std::string openError() override;
+    bool broken() const override
+    {
+        return m_bt.broken();
+    }
     void close() override;
     void setTick(std::function<void()> tick) override
     {

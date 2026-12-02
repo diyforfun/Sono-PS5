@@ -99,6 +99,12 @@ class BtStack
     {
         return m_startError;
     }
+    // The USB device went away (rest mode re-enumeration): the stack must be
+    // stopped and started again before any command can work.
+    bool broken() const
+    {
+        return m_transport.broken();
+    }
     // Turns the stack's presence down: drops our link, leaves page scan on so
     // paired devices can reconnect to the console, and closes the transport.
     void stop();
@@ -367,9 +373,9 @@ class BtStack
     int m_rssiValue = -128;
     int m_rssiFailLogged = 0;
     bool m_rssiUnsupported = false; // controller answered Read RSSI with an error
-    long m_systemReplies = 0; // replies that were not ours, logged up to 50
-    int m_vendorDumps = 0;    // vendor events dumped raw, up to 5
-    int m_otherAclLogged = 0; // data of other links logged before ours is up, up to 20
+    long m_systemReplies = 0;       // replies that were not ours, logged up to 50
+    int m_vendorDumps = 0;          // vendor events dumped raw, up to 5
+    int m_otherAclLogged = 0;       // data of other links logged before ours is up, up to 20
 
     // the link
     BdAddr m_target{};
@@ -395,7 +401,7 @@ class BtStack
     bool m_inqDone = false;
     bool m_inqStatusDone = false; // the Command Status of our Inquiry arrived
     int m_inqStatus = -1;
-    int m_inqResults = 0; // inquiry result events of this scan, of any inquiry
+    int m_inqResults = 0;             // inquiry result events of this scan, of any inquiry
     bool m_scanAsync = false;         // a non-blocking inquiry is collecting results
     std::uint64_t m_scanAsyncEnd = 0; // when to stop it from poll()
     int m_skippedLogged = 0;

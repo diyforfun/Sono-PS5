@@ -30,6 +30,15 @@ STRIPPED := $(BUILD_DIR)/sono.stripped.elf
 RELEASE_DIR := $(BUILD_DIR)/release
 RELEASE  := $(RELEASE_DIR)/sono.elf
 
+# Two-stage build, as in Kraken Mount: stage 1 is stripped and embedded in
+# stage 2. The running payload writes it to /data/sono/sono.elf, so the home
+# screen tile's cached page can ask elfldr (9021) to start it when it is not
+# running. Without the embedded copy the tile would only open a dead page.
+STAGE1_OBJ := $(BUILD_DIR)/obj-stage1
+STAGE1_TARGET := $(BUILD_DIR)/stage1/sono.elf
+STAGE1_STRIPPED := $(BUILD_DIR)/stage1.elf
+SELF_HEADER := $(BUILD_DIR)/self_elf.h
+
 SBC_DIR   := $(HERE)/third_party/sbc/sbc
 
 INCLUDES := -I$(SRC_DIR) -I$(SRC_DIR)/compat -I$(SBC_DIR) -I$(BUILD_DIR)
@@ -50,6 +59,8 @@ SBC_SRC := sbc sbc_primitives sbc_primitives_mmx sbc_primitives_sse
 
 OBJS := $(addprefix $(OBJ_DIR)/,$(addsuffix .o,$(CXX_SRC))) \
         $(addprefix $(OBJ_DIR)/sbc/,$(addsuffix .o,$(SBC_SRC)))
+STAGE1_OBJS := $(addprefix $(STAGE1_OBJ)/,$(addsuffix .o,$(CXX_SRC))) \
+              $(addprefix $(OBJ_DIR)/sbc/,$(addsuffix .o,$(SBC_SRC)))
 
 all: $(TARGET)
 
@@ -74,9 +85,25 @@ $(OBJ_DIR)/sbc/%.o: $(SBC_DIR)/%.c | $(SBC_DIR)/sbc.h
 $(SBC_DIR)/sbc.h:
 	@echo "missing vendored file: $(SBC_DIR)/sbc.h" >&2; exit 1
 
-$(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp | $(BUILD_DIR)/web_page.h $(BUILD_DIR)/icon_png.h
+# Stage 1: no embedded copy, so the build cannot depend on itself.
+$(STAGE1_OBJ)/%.o: $(SRC_DIR)/%.cpp | $(BUILD_DIR)/web_page.h $(BUILD_DIR)/icon_png.h
 	@mkdir -p $(dir $@)
-	$(CXX) $(CXXFLAGS) -c $< -o $@
+	$(CXX) $(CXXFLAGS) -DSONO_NO_SELF -c $< -o $@
+
+$(STAGE1_TARGET): $(STAGE1_OBJS)
+	@mkdir -p $(dir $@)
+	$(CXX) $(STAGE1_OBJS) -o $@ $(LDFLAGS)
+
+$(STAGE1_STRIPPED): $(STAGE1_TARGET)
+	$(TOOLCHAIN)/llvm-strip --strip-all -o $@ $<
+
+$(SELF_HEADER): $(STAGE1_STRIPPED) $(HERE)/tools/embed.py
+	python3 $(HERE)/tools/embed.py $< self_elf > $@
+
+# Stage 2: the file the tile starts is now inside the payload.
+$(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp | $(BUILD_DIR)/web_page.h $(BUILD_DIR)/icon_png.h $(SELF_HEADER)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -DSONO_EMBED_SELF -c $< -o $@
 
 $(TARGET): $(OBJS)
 	@mkdir -p $(BUILD_DIR)
@@ -101,6 +128,6 @@ release: $(TARGET)
 clean:
 	rm -rf $(BUILD_DIR)
 
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(STAGE1_OBJS:.o=.d)
 
 .PHONY: all strip release clean

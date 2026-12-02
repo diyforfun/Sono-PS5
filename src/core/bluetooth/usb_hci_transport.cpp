@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/bluetooth/usb_hci_transport.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 
@@ -75,6 +76,7 @@ int UsbHciTransport::openTransfers(int first, int last, std::uint8_t endpoint, s
 
 bool UsbHciTransport::open()
 {
+    m_broken = false;
     m_dgComplete = m_dgData = m_dgEmpty = m_dgError = m_dgStartError = 0;
     m_dgCommands = m_dgEventData = m_dgAclData = 0;
 
@@ -153,7 +155,16 @@ bool UsbHciTransport::command(std::uint16_t opcode, const std::uint8_t* params, 
     }
     if (!m_device.control(m_layout.interface, pkt, static_cast<std::uint16_t>(length + 3)))
     {
-        logLine("hci: command %#06x failed, errno=%d", opcode, m_device.lastError());
+        const int error = m_device.lastError();
+        logLine("hci: command %#06x failed, errno=%d", opcode, error);
+        // Rest mode re-enumerates the USB bus: the ugen fd we opened before
+        // sleep is stale and USB_DO_REQUEST keeps answering ENOTTY (25).
+        // No later command can succeed, so ask the owner to open the adapter
+        // again instead of paging in a loop against a dead controller.
+        if (error == ENOTTY || error == EBADF || error == ENODEV || error == EIO)
+        {
+            m_broken = true;
+        }
         return false;
     }
     m_dgCommands++;

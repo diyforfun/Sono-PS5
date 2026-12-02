@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "web.hpp"
 
-#include <cerrno>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -20,6 +20,10 @@
 #include "core/ports/log.hpp"
 #include "service/json.hpp"
 #include "service/service.hpp"
+
+#ifndef SONO_VERSION
+#define SONO_VERSION "unknown" // host tests do not pass the build's version
+#endif
 
 namespace sono
 {
@@ -75,8 +79,8 @@ void setNoSigPipe(int fd)
 // An accept() error that only means "try again", not "the listener is gone".
 bool retryableAcceptError(int error)
 {
-    return error == EINTR || error == ECONNABORTED || error == EAGAIN || error == EWOULDBLOCK ||
-           error == EMFILE || error == ENFILE || error == ENOBUFS || error == ENOMEM;
+    return error == EINTR || error == ECONNABORTED || error == EAGAIN || error == EWOULDBLOCK || error == EMFILE ||
+           error == ENFILE || error == ENOBUFS || error == ENOMEM;
 }
 
 // The status text for the codes this server uses.
@@ -102,14 +106,35 @@ const char* reason(int code)
     return "Error";
 }
 
+// The home screen tile points at http://127.0.0.1:8686/. When the payload is
+// not running there is no server, so the console's browser must have a cached
+// copy of the page to run the small launcher in it. The manifest comment
+// changes with the page, so a newer payload replaces the stored copy.
+std::string appcacheManifest(std::string_view page)
+{
+    std::uint64_t hash = 1469598103934665603ull; // FNV-1a
+
+    for (unsigned char byte : page)
+    {
+        hash ^= byte;
+        hash *= 1099511628211ull;
+    }
+    // The version and the page hash both change the manifest's comment, so a
+    // new payload makes the console's browser fetch and keep a fresh page.
+    char text[256];
+    std::snprintf(text, sizeof text, "CACHE MANIFEST\n# %s %016llx\nCACHE:\n/\nNETWORK:\n*\n", SONO_VERSION,
+                  static_cast<unsigned long long>(hash));
+    return text;
+}
+
 // One whole HTTP/1.0 answer; the connection is closed after it.
-void reply(int fd, int code, const char* contentType, std::string_view body)
+void reply(int fd, int code, const char* contentType, std::string_view body, const char* cache = "no-store")
 {
     char head[512];
     const int length = std::snprintf(head, sizeof head,
                                      "HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\n"
-                                     "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
-                                     code, reason(code), contentType, body.size());
+                                     "Cache-Control: %s\r\nConnection: close\r\n\r\n",
+                                     code, reason(code), contentType, body.size(), cache);
 
     sendAll(fd, head, static_cast<std::size_t>(length));
     sendAll(fd, body.data(), body.size());
@@ -402,7 +427,7 @@ void HttpServer::serve(int fd)
         }
         const HttpResponse response = route(method, target, query);
 
-        reply(fd, response.code, response.contentType, response.body);
+        reply(fd, response.code, response.contentType, response.body, response.cache);
     }
     // The slot is given back before the socket is closed: a client sees the
     // end of the answer only at the close, so its next connection can never
@@ -464,7 +489,14 @@ HttpResponse HttpServer::routeGet(std::string_view path, std::string_view query)
     if (path == "/" || path == "/index.html")
     {
         response.contentType = "text/html; charset=utf-8";
+        response.cache = "no-cache"; // revalidate, so AppCache can keep it
         response.body.assign(m_page);
+    }
+    else if (path == "/sono.appcache")
+    {
+        response.contentType = "text/cache-manifest";
+        response.cache = "no-cache";
+        response.body = appcacheManifest(m_page);
     }
     else if (path == "/api/status")
     {

@@ -27,6 +27,9 @@ struct HttpResponse
     int code = 200;
     const char* contentType = "application/json";
     std::string body;
+    // "no-store" for the API; the home screen tile needs the page and its
+    // manifest to be kept by the console's browser (see /sono.appcache).
+    const char* cache = "no-store";
 };
 
 class HttpServer

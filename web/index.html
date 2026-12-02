@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Sono PS5 control page. All calls go to the local service on port 8686. -->
-<html lang="zh-CN">
+<html lang="zh-CN" manifest="sono.appcache">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -43,23 +43,34 @@ h1 span{color:var(--accent)}
 .card h2:before{content:"";width:.35rem;height:1.1rem;border-radius:99px;background:var(--accent)}
 .row{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
 .grow{flex:1;min-width:0}
-.hero{display:flex;align-items:center;gap:1.2rem;margin-bottom:1.3rem}
+.hero{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2rem;margin-bottom:1.3rem;align-items:stretch}
+.heroSide{min-width:0;background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
+.devSide{display:flex;align-items:center;gap:1rem}
+.ctlSide{display:flex;flex-direction:column;justify-content:center;gap:.55rem}
+.addrline{display:flex;align-items:center;gap:.8rem;flex-wrap:nowrap;margin-top:.2rem}
+.addrline .addr{margin-top:0}
+.addrline .pill{padding:.25rem .6rem;font-size:.78rem}
+.devIconWrap{display:flex;flex-direction:column;align-items:center;gap:.45rem;flex:none}
+.devQuality{display:inline-flex;align-items:baseline;gap:.35rem;white-space:nowrap}
+.devQuality .k{color:var(--muted);font-size:.76rem}
+.devQuality strong{font-size:.9rem;font-weight:800}
+.heroSig{display:flex;align-items:center;gap:.5rem;margin-top:.55rem;flex-wrap:nowrap}
+.heroSig .k{color:var(--muted);font-size:.76rem}
+.heroSig strong.sig{display:flex;align-items:center;gap:.4rem}
+.heroSig .sigbars{height:1.1rem}
+.heroSig .sigbars i{width:.3rem}
+.heroSig .sigval{font-variant-numeric:tabular-nums;font-size:1.15rem;font-weight:800;color:var(--ink)}
+.heroSig .btn{padding:.35rem .7rem;font-size:.8rem;margin-left:.2rem}
 .devicon{width:5rem;height:5rem;border-radius:16px;background:var(--soft);color:var(--accent);display:grid;place-items:center;flex:none}
 .devicon svg{width:3rem;height:3rem;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round}
 .devname{font-size:1.7rem;font-weight:800;line-height:1.15;word-break:break-all}
 .devsub{color:var(--muted);font-size:.92rem;margin-top:.3rem}
 .addr{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);font-size:.8rem;margin-top:.2rem}
-.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem;margin-bottom:1.2rem}
-.metric{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:.8rem .9rem;min-width:0}
-.metric span{display:block;color:var(--muted);font-size:.78rem}
-.metric strong{display:block;margin-top:.25rem;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.metric strong.sig{display:flex;align-items:center;gap:.65rem;font-size:1.5rem}
 .sigbars{display:inline-flex;align-items:flex-end;gap:3px;height:1.5rem;flex:none}
 .sigbars i{display:block;width:.42rem;background:#cbd5e1;border-radius:3px}
 .sigbars i:nth-child(1){height:25%}.sigbars i:nth-child(2){height:45%}.sigbars i:nth-child(3){height:70%}.sigbars i:nth-child(4){height:100%}
 .sigbars i.on{background:var(--accent)}
 .sigbars.weak i.on{background:var(--warn)}
-.metric .sigval{font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:800;color:var(--ink)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;padding:.65rem 1rem;border:1px solid var(--line);
   border-radius:10px;background:#fff;color:var(--ink);font-weight:700;transition:filter .12s,transform .12s}
 .btn:hover{filter:brightness(.97)} .btn:active{transform:translateY(1px)}
@@ -97,6 +108,15 @@ h1 span{color:var(--accent)}
 .autoinline .sw{width:2.8rem;height:1.55rem}
 .autoinline .sw i:before{width:1.15rem;height:1.15rem}
 .autoinline .sw input:checked + i:before{transform:translateX(1.25rem)}
+.ctlLabel{color:var(--ink);font-size:1.4rem;font-weight:800;line-height:1.2}
+.ctlRow{display:flex;align-items:center;gap:.6rem}
+.ctlRow select{max-width:none;min-width:0;flex:1 1 auto;width:auto;appearance:none;border:1px solid var(--line);border-radius:10px;
+  background:#f8fafc url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364748b' stroke-width='2'/%3E%3C/svg%3E") no-repeat right .8rem center;
+  color:var(--ink);padding:.7rem 2.4rem .7rem 1rem;font-weight:650;line-height:1.5;font-size:1rem}
+.ctlRow select option{font-size:1rem;padding:.45rem .5rem;background:#fff;color:var(--ink)}
+.ctlSide .btnrow{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:0}
+.ctlSide .btnrow .btn{white-space:nowrap;padding:.65rem .9rem;font-size:1rem}
+.ctlSide .autoinline{margin-left:0;gap:.4rem;font-size:.82rem;flex:none}
 input[type=range]{flex:1 1 18rem;min-width:8rem;max-width:none;accent-color:var(--accent);height:2rem}
 input[type=range]:disabled{opacity:.35}
 .sw{position:relative;display:inline-block;width:3.1rem;height:1.75rem;flex:none}
@@ -121,6 +141,7 @@ input[type=range]:disabled{opacity:.35}
 .item>button{flex:none}
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2rem}
 .tiny{color:var(--muted);font-size:.84rem}
+#adapterNote:empty{display:none}
 .warnbox{background:#fff8ed;border:1px solid #f0d3a4;color:#8a5a12;border-radius:10px;padding:.8rem 1rem;margin-top:1rem;font-size:.88rem}
 pre.log{margin:.9rem 0 0;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:1rem;height:17rem;overflow:auto;
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;line-height:1.5;white-space:pre-wrap;word-break:break-all}
@@ -139,7 +160,7 @@ footer .fsep{color:#cbd5e1}
 .spin.on{display:block}
 @keyframes blink{50%{opacity:.3}}
 @keyframes rot{to{transform:rotate(360deg)}}
-@media(max-width:760px){.cols{grid-template-columns:1fr}.metrics{grid-template-columns:1fr}.hdright{width:100%;justify-content:flex-start}}
+@media(max-width:760px){.cols{grid-template-columns:1fr}.hdright{width:100%;justify-content:flex-start}.hero{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -167,45 +188,43 @@ footer .fsep{color:#cbd5e1}
   <div class="msg" id="msg"></div>
   <div class="toast" id="toast"></div>
 
-  <!-- 连接 -->
-  <section class="card">
-    <h2 data-i18n="connTitle">连接</h2>
-    <div class="field">
-      <span class="k" data-i18n="btAdapter">蓝牙适配器</span>
-      <select id="adapterSel" onchange="onAdapterChange()"><option value="internal" data-i18n="consoleChip">主机内置芯片</option></select>
-      <span class="autoinline"><span class="k" data-i18n="autoStart">启动时自动连接</span>
-        <label class="sw"><input id="auto" type="checkbox" onchange="setAutostart(this)"><i></i></label></span>
-    </div>
-    <div class="btnrow">
-      <button class="btn pri" id="btnStart" onclick="startRadio()" data-i18n="startRadio">启动</button>
-      <button class="btn" id="btnStopRadio" onclick="postCmd('radio/off')" data-i18n="stopRadio">关闭</button>
-      <button class="btn sm" onclick="findAdapters()" data-i18n="rescan">重新查找</button>
-    </div>
-    <div class="warnbox" id="internalWarn" data-i18n="radioWarn">主机芯片与手柄共用无线电，游戏中建议使用 USB 适配器。</div>
-    <div class="tiny" id="adapterNote" style="margin-top:.7rem"></div>
-  </section>
-
   <!-- 状态 -->
   <section class="card">
     <h2 data-i18n="statusTitle">当前设备</h2>
     <div class="hero">
-      <div class="devicon" id="devIcon"><svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2" y="13" width="4.5" height="7" rx="2.2"/><rect x="17.5" y="13" width="4.5" height="7" rx="2.2"/></svg></div>
-      <div class="grow">
-        <div class="devname" id="devName">—</div>
-        <div class="devsub" id="devSub">—</div>
-        <div class="addr" id="devAddr"></div>
+      <div class="heroSide devSide">
+        <div class="devIconWrap">
+          <div class="devicon" id="devIcon"><svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2" y="13" width="4.5" height="7" rx="2.2"/><rect x="17.5" y="13" width="4.5" height="7" rx="2.2"/></svg></div>
+          <span class="devQuality"><span class="k" data-i18n="quality">音质</span><strong id="mQuality">—</strong></span>
+        </div>
+        <div class="grow">
+          <div class="devname" id="devName">—</div>
+          <div class="devsub" id="devSub">—</div>
+          <div class="addrline"><div class="addr" id="devAddr"></div><span class="pill bad" id="connBadge" data-i18n="notConnected">未连接</span></div>
+          <div class="heroSig">
+            <span class="k" data-i18n="signal">信号</span>
+            <strong class="sig" id="mSignal"><span class="sigbars" id="mSigBars"><i></i><i></i><i></i><i></i></span><span class="sigval" id="mSigVal">—</span></strong>
+            <button class="btn pri" id="btnConnect" onclick="connectToggle()" data-i18n="connect">连接</button>
+          </div>
+        </div>
       </div>
-      <span class="pill bad" id="connBadge" data-i18n="notConnected">未连接</span>
+      <div class="heroSide ctlSide">
+        <span class="ctlLabel" data-i18n="btAdapter">蓝牙适配器</span>
+        <div class="ctlRow">
+          <select id="adapterSel" onchange="onAdapterChange()"><option value="internal" data-i18n="consoleChip">主机内置芯片</option></select>
+          <span class="autoinline"><span class="k" data-i18n="autoStart">启动自连</span>
+            <label class="sw"><input id="auto" type="checkbox" onchange="setAutostart(this)"><i></i></label></span>
+        </div>
+        <div class="btnrow">
+          <button class="btn pri" id="btnStart" onclick="startRadio()" data-i18n="startRadio">启动</button>
+          <button class="btn" id="btnStopRadio" onclick="postCmd('radio/off')" data-i18n="stopRadio">关闭</button>
+          <button class="btn" onclick="findAdapters()" data-i18n="rescan">重新查找</button>
+          <button class="btn" onclick="document.getElementById('devCard').scrollIntoView({behavior:'smooth'})" data-i18n="addDevice">添加耳机/音响</button>
+        </div>
+      </div>
     </div>
-    <div class="metrics">
-      <div class="metric"><span data-i18n="adapter">适配器</span><strong id="mAdapter">—</strong></div>
-      <div class="metric"><span data-i18n="quality">音质</span><strong id="mQuality">—</strong></div>
-      <div class="metric"><span data-i18n="signal">信号</span><strong class="sig" id="mSignal"><span class="sigbars" id="mSigBars"><i></i><i></i><i></i><i></i></span><span class="sigval" id="mSigVal">—</span></strong></div>
-    </div>
-    <div class="btnrow">
-      <button class="btn pri big" id="btnConnect" onclick="connectToggle()" data-i18n="connect">连接</button>
-      <button class="btn big" onclick="document.getElementById('devCard').scrollIntoView({behavior:'smooth'})" data-i18n="addDevice">添加耳机/音响</button>
-    </div>
+    <div class="warnbox" id="internalWarn" data-i18n="radioWarn">主机芯片与手柄共用无线电，游戏中建议使用 USB 适配器。</div>
+    <div class="tiny" id="adapterNote" style="margin-top:.5rem"></div>
     <div class="subcard">
       <div class="volrow">
         <span class="k" data-i18n="volume">音量</span>
@@ -247,7 +266,7 @@ footer .fsep{color:#cbd5e1}
   </section>
 
   <footer>
-    <span>v0.1.0</span>
+    <span>v0.1.1</span>
     <span class="credit">by <a href="https://space.bilibili.com/455976991" target="_blank" rel="noopener noreferrer">爱折腾的老高</a><span class="fsep">·</span><a href="https://diyforfun.cn/" target="_blank" rel="noopener noreferrer">diyforfun</a></span>
   </footer>
 </div>
@@ -259,6 +278,9 @@ window.onerror=function(m,src,line,col){
   b.textContent="界面错误: "+m+" @"+line+":"+col;
   (document.body||document.documentElement).appendChild(b);
 };
+// The tile page lives in the console's AppCache. When a newer payload has
+// cached a fresh copy, switch to it on the next open instead of staying stale.
+if(window.applicationCache)window.applicationCache.addEventListener('updateready',function(){try{location.reload()}catch(e){}});
 /* ---------- helpers ---------- */
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -268,7 +290,7 @@ var I18N={zh:{},en:{
   connected:'Connected',notConnected:'Not connected',adapter:'Adapter',quality:'Quality',signal:'Signal',
   connect:'Connect',disconnect:'Disconnect',addDevice:'Add headset',volume:'Volume',
   volHint:'Some headsets support volume control over Bluetooth.',normal:'Normal',high:'High',
-  autoStart:'Auto-connect on start',lan:'LAN',localOnly:'Console only',
+  autoStart:'Auto-connect',lan:'LAN',localOnly:'Console only',
   devTitle:'Headsets',paired:'Paired',nearby:'Nearby',scan:'Scan',scanTip:'Put the Bluetooth speaker/headset in pairing mode',
   connTitle:'Connection',btAdapter:'Bluetooth adapter',consoleChip:'Console chip',usbAdapter:'USB adapter',
   startRadio:'Start',stopRadio:'Stop',rescan:'Rescan',select:'Select',
@@ -282,7 +304,7 @@ var ZH={
   connected:'已连接',notConnected:'未连接',adapter:'适配器',quality:'音质',signal:'信号',
   connect:'连接',disconnect:'断开连接',addDevice:'添加耳机/音响',volume:'音量',
   volHint:'部分耳机/音响支持通过蓝牙调节音量。',normal:'普通',high:'高音质',
-  autoStart:'启动时自动连接',lan:'局域网',localOnly:'仅主机',
+  autoStart:'启动自连',lan:'局域网',localOnly:'仅主机',
   devTitle:'耳机/音响',paired:'已配对',nearby:'附近设备',scan:'扫描',scanTip:'让蓝牙音响/耳机进入配对模式',
   connTitle:'连接',btAdapter:'蓝牙适配器',consoleChip:'主机内置芯片',usbAdapter:'USB 适配器',
   startRadio:'启动',stopRadio:'关闭',rescan:'重新查找',select:'选择',
@@ -329,9 +351,40 @@ function err(m){$('msg').textContent=m;$('msg').classList.add('on');clearTimeout
 /* ---------- demo & API ---------- */
 var DEMO=(location.protocol==='file:'||/[?&]demo=1/.test(location.search));
 if(DEMO)$('demoTag').hidden=false;
+
+/* The home screen tile opens this page from the console's AppCache even when
+   the payload is not running. On the console itself, ask elfldr to load the
+   copy Sono saved on the SSD. Once per page load: a real failure after the
+   payload is up must not start a second copy on top of it. */
+var TILE_ELF='http://127.0.0.1:9021/data/sono/sono.elf';
+var TILE_LOCAL=(location.hostname==='127.0.0.1'||location.hostname==='localhost')&&location.port==='8686';
+var tileTried=false;
+function tileStart(){
+  if(tileTried||!TILE_LOCAL||DEMO)return;
+  tileTried=true;
+  toast(LANG==='zh'?'正在启动 Sono…':'Starting Sono…');
+  // elfldr may hold the connection after it starts the payload; a 10 s abort
+  // stops the request without stopping the payload it just launched.
+  var options={mode:'cors',credentials:'omit',cache:'no-store'};
+  var ctl=window.AbortController?new AbortController():null,timer=null;
+  if(ctl){options.signal=ctl.signal;timer=setTimeout(function(){ctl.abort()},10000)}
+  try{
+    fetch(TILE_ELF+'?args=serve&pipe=0&n='+Date.now(),options)
+      .then(function(r){return r.ok?r.text():null})
+      .then(function(body){
+        if(body&&body.indexOf('Error reading')>=0)
+          err(LANG==='zh'?'未能启动：请先用 9021 端口发送一次 sono.elf':'Not started: send sono.elf to port 9021 once');
+      })
+      .catch(function(){})
+      .then(function(){if(timer)clearTimeout(timer)});
+  }catch(e){}
+}
 var S={state:'idle',message:'radio off',peer:{name:'',addr:''},volume:-1,quality:0,network:'lan',
        stream:{rate:0,pps:0,queue_ms:0,packets:0},radio:{on:false,adapter:'internal',device:'',autostart:false,foreign_requests:0}};
 var DEV=[],ADAPTERS=null,since=0,logOn=false,volDrag=false,activeVol=null,volTimer=null;
+// The headset reports its volume back over AVRCP a beat later. Show the value
+// the user just picked right away instead of waiting for that echo.
+var volWant=-1,volWantAt=0,volBefore=-1,volAsked=-1,volInFlight=false,volNext=-1;
 
 var VENDORS={0x0a12:'CSR',0x0bda:'Realtek',0x8087:'Intel',0x0cf3:'Qualcomm Atheros',0x0489:'Foxconn',
   0x04ca:'Lite-On',0x13d3:'IMC Networks',0x0a5c:'Broadcom',0x0b05:'ASUS',0x2357:'TP-Link',0x0930:'Toshiba',
@@ -363,6 +416,10 @@ function mock(method,path){
       S.state='streaming';S.message='streaming';S.volume=60;
     }
   }
+  if(method==='POST'&&path.indexOf('/api/volume?')===0){
+    var mv=/[?&]v=(\d+)/.exec(path);
+    if(mv)S.volume=Number(mv[1]);
+  }
   if(method==='POST'&&path==='/api/disconnect'){
     S.state='idle';S.message='disconnected';S.peer={name:'',addr:''};
     for(var i=0;i<DEV.length;i++)DEV[i].connected=false;
@@ -383,6 +440,7 @@ function api(method,path,cb){
   if(method==='POST')x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');
   x.onreadystatechange=function(){if(x.readyState!==4)return;var j=null;try{j=JSON.parse(x.responseText)}catch(e){}cb(j,{status:x.status})};
   x.onerror=function(){cb(null,{status:0})};
+  x.ontimeout=function(){cb(null,{status:0})};
   x.send();
 }
 function postCmd(cmd,params,silent){
@@ -394,9 +452,31 @@ function postCmd(cmd,params,silent){
     refresh();
   });
 }
+function clampVol(v){v=Number(v);return isFinite(v)?Math.max(0,Math.min(100,Math.round(v))):0}
+function wantVolume(v){
+  if(volWant<0)volBefore=S.volume;
+  volWant=clampVol(v);volWantAt=Date.now();volAsked=-1;
+}
+// Serialise the posts: AVRCP commands go to the same radio thread, so a late
+// answer to an older pointer position must not undo the newer one.
+function sendVolume(v){
+  if(volInFlight){volNext=clampVol(v);return}
+  volInFlight=true;
+  api('POST','/api/volume?v='+v,function(j){
+    volInFlight=false;
+    if(!j||!j.ok){
+      volWant=-1;volBefore=-1;volAsked=-1;volNext=-1;
+      err(tr((j&&j.message)||'request failed'));refresh();return;
+    }
+    volAsked=v;
+    if(volNext>=0){var next=volNext;volNext=-1;sendVolume(next)}
+  });
+}
 function setVolume(delta){
-  var v=Math.max(0,Math.min(100,Number($('vol').value)+delta));
-  $('vol').value=v;$('volTxt').textContent=v+'%';postCmd('volume','v='+v,true);
+  var base=volWant>=0?volWant:(S.volume>=0?S.volume:Number($('vol').value));
+  var v=clampVol(base+delta);
+  $('vol').value=v;wantVolume(v);$('volTxt').textContent=v+'%';
+  sendVolume(v);
 }
 if(DEMO){
   DEV=[{addr:'A0:11:B2:33:C4:D5',name:'WH-1000XM5',rssi:-42,bonded:true,connected:false,other:false,cod:0x240904},
@@ -432,14 +512,23 @@ function draw(){
   var cb=$('connBadge');
   cb.className='pill '+(linked?'ok':'bad');
   cb.textContent=linked?t('connected'):t('notConnected');
-  $('mAdapter').textContent=S.radio&&S.radio.on?(S.radio.adapter==='external'?(S.radio.device||'USB'):t('consoleChip')):t('off');
   $('mQuality').textContent=S.quality===1?t('high'):t('normal');
   var sig=peer.rssi;
   if(typeof sig!=='number'||sig<=-128||sig>=0)sig=me?me.rssi:-128;
   paintSig('mSigBars','mSigVal',sig);
-  var v=S.volume;
+  var reported=S.volume;
+  // Once the headset echoes our value (or the request is too old), trust the
+  // device again. Until then the number the user picked stays on the screen.
+  if(volWant>=0&&Date.now()-volWantAt>5000)volWant=-1;
+  // Only the echo of our own request ends the optimistic value. Comparing
+  // with volWant alone would undo a one-step change: the old status is one
+  // unit away and would look like an answer before the headset replied.
+  if(volWant>=0&&volAsked>=0&&reported>=0){
+    if(reported===volAsked||(Math.abs(reported-volAsked)<=1&&Math.abs(reported-volBefore)>1))volWant=-1;
+  }
+  var v=volWant>=0?volWant:reported;
   if(!volDrag&&v>=0)$('vol').value=v;
-  $('vol').disabled=v<0;
+  $('vol').disabled=reported<0&&volWant<0;
   $('volTxt').textContent=v>=0?v+'%':'—';
   $('volHint').textContent=v<0?(LANG==='zh'?'此耳机/音响不支持绝对音量，请用设备按键调节。':'No absolute volume; use the device buttons.'):t('volHint');
   segSelect('qualitySeg','data-q',S.quality);segSelect('netSeg','data-n',S.network);
@@ -474,16 +563,23 @@ function paintSig(barId,valId,rssi){
   box.className='sigbars'+(n>0&&n<=2?' weak':'');
   $(valId).textContent=(typeof rssi==='number'&&rssi>-128&&rssi<0)?rssi+' dBm':'—';
 }
-// Class-of-Device audio/video minor class: 1/2/9/10 are headsets/headphones,
-// 8/16/24 are loudspeakers. When the class is unknown, only a clearly
-// headset-like name earns the headset icon; everything else is a speaker.
+// Bluetooth Assigned Numbers, Class of Device, Audio/Video minor class:
+// 1 wearable headset, 2 hands-free, 4 microphone, 6 headphones, 19 hearing aid,
+// 20 glasses are worn on the head; 5 loudspeaker, 8 car audio, 9 set-top box,
+// 10 hi-fi, 15 display+loudspeaker, 16 video conference sit on a desk.
+// 7 "portable audio" is ambiguous, so the name decides that one. Older code
+// used a reversed mapping (9/10 as headsets, 16/24 as speakers), which is why
+// icons were mixed up. Paired devices keep the class learned at scan time.
 function isSpeaker(d){
   var cod=Number(d.cod)||0;
-  var minor=(cod>>2)&0x3f;
-  if(minor===8||minor===16||minor===24)return true;
-  if(minor===1||minor===2||minor===9||minor===10)return false;
-  if(/speaker|soundbar|音箱|音响/i.test(d.name||''))return true;
-  if(/headset|headphone|earbud|buds|airpods|耳机|耳麦/i.test(d.name||''))return false;
+  var minor=(cod>>2)&0x3f,major=(cod>>8)&0x1f;
+  if(major===4){
+    if(minor===1||minor===2||minor===3||minor===4||minor===6||minor===19||minor===20)return false;
+    if(minor===5||minor===8||minor===9||minor===10||minor===15||minor===16)return true;
+  }
+  var name=String((d&&d.name)||'');
+  if(/headset|headphone|earbud|ear-bud|in-?ear|airpods|\bbuds\b|\btws\b|\bwh-\d|\bwf-\d|\bikf\b|耳机|耳麦|耳塞/i.test(name))return false;
+  if(/speaker|soundbar|loudspeaker|bar ?speaker|音箱|音响|小钢炮|\bndz-?\d|\baura ?\d|jbl (flip|charge|boom)/i.test(name))return true;
   // Unknown class and no hint: most Bluetooth audio devices here are speakers.
   return true;
 }
@@ -587,10 +683,11 @@ function connectDev(addr){
 function forgetDev(addr){postCmd('forget','addr='+encodeURIComponent(addr))}
 function scan(){$('btnScan').disabled=true;postCmd('scan','',true);setTimeout(function(){$('btnScan').disabled=false;refresh()},6000)}
 function setQuality(q){postCmd('quality','v='+q,true);S.quality=q;draw()}
-function volInput(v,el){volDrag=true;activeVol=el;$('volTxt').textContent=v+'%';clearTimeout(volTimer)}
+function volInput(v,el){volDrag=true;activeVol=el;wantVolume(v);$('volTxt').textContent=volWant+'%';clearTimeout(volTimer);volTimer=setTimeout(volCommit,80)}
 function volCommit(){
+  clearTimeout(volTimer);
   var v=activeVol?activeVol.value:$('vol').value;volDrag=false;activeVol=null;
-  postCmd('volume','v='+v,true);
+  wantVolume(v);$('volTxt').textContent=volWant+'%';sendVolume(volWant);
 }
 function setAutostart(el){postCmd('autostart','on='+(el.checked?'1':'0'),true)}
 function setNetwork(v){postCmd('network','v='+v,true);S.network=v;draw()}
@@ -621,7 +718,13 @@ function pullLog(){
 }
 function quitApp(){postCmd('quit','',true)}
 function refresh(){
-  api('GET','/api/status',function(j){if(j&&j.state){S=j;draw()}});
+  api('GET','/api/status',function(j,r){
+    if(j&&j.state){S=j;draw();return}
+    // Any failed status read on the console means the tile opened an offline
+    // copy of this page and the payload is not running: ask elfldr to start it.
+    // tileStart() itself only acts on 127.0.0.1:8686 and at most once.
+    tileStart();
+  });
   api('GET','/api/devices',function(j){if(Array.isArray(j)){DEV=j;draw()}});
   if(logOn)pullLog();
 }

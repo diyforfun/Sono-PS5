@@ -33,6 +33,14 @@ class IHciTransport
     // False when the command could not be handed to the controller.
     virtual bool command(std::uint16_t opcode, const std::uint8_t* params, std::uint8_t length) = 0;
 
+    // True when the underlying USB device has gone away (rest mode
+    // re-enumeration or unplug). The owner must close() and open() again:
+    // no further command on this transport can ever succeed.
+    virtual bool broken() const
+    {
+        return false;
+    }
+
     // Let the transport work for at most `timeoutMs`; true when a packet is
     // waiting. This is where time passes.
     virtual bool pump(std::uint32_t timeoutMs) = 0;

@@ -78,6 +78,8 @@ class ServiceHarness : public ::testing::Test
     std::string page = "<!doctype html><title>Sono</title>";
     int port = 0;
 
+    std::atomic<int> radioOpens{0};  // how often the mock controller was opened
+    std::atomic<int> radioCloses{0}; // and closed
     std::atomic<int> streamCalls{0};
     std::atomic<bool> lastStreamCapturing{false};
     std::atomic<int> streamingForMs{0}; // how long stream() blocks at most (0 = until a stop)

@@ -36,6 +36,12 @@ class UsbHciTransport final : public IHciTransport
     bool open() override;
     void close() override;
     bool command(std::uint16_t opcode, const std::uint8_t* params, std::uint8_t length) override;
+    // A control transfer that says the device is gone (errno 25 after rest
+    // mode, EBADF, ENODEV, EIO): the fd is stale until we open it again.
+    bool broken() const override
+    {
+        return m_broken;
+    }
     bool pump(std::uint32_t timeoutMs) override;
     int nextEvent(std::uint8_t* out, int max) override;
     int nextAcl(std::uint8_t* out, int max) override;
@@ -59,6 +65,7 @@ class UsbHciTransport final : public IHciTransport
     IUsbDevice& m_device;
     IClock& m_clock;
     bool m_open = false;
+    bool m_broken = false;
     std::string m_consoleNode;
     std::string m_node;
     HciLayout m_layout{0, 0x82, 0x81, 0x01}; // until select(): how the console's chip is laid out on most units

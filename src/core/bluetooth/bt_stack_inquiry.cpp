@@ -74,7 +74,15 @@ void BtStack::onInquiryRecord(const std::uint8_t* rec, std::int32_t rssi, const 
 
     dev->pageScanRepMode = rec[6];
     dev->clockOffset = static_cast<std::uint16_t>(getLe16(rec + 11) | 0x8000);
+    const std::uint32_t previousClass = dev->classOfDevice;
     dev->classOfDevice = getLe24(cod);
+    // An inquiry is the only time the console hears the device's class. Save
+    // it with the bond so a later page (or a restart) still knows whether this
+    // address is a headset or a speaker. Only write when it changes.
+    if (dev->classOfDevice != previousClass && dev->classOfDevice != 0)
+    {
+        m_bondStore.saveClass(address, dev->classOfDevice);
+    }
     if (rssi > -128)
     {
         dev->rssi = rssi;

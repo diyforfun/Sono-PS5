@@ -107,6 +107,28 @@ TEST(FileBondStore, NamesBelongToTheDevice)
     EXPECT_TRUE(dir.exists("bond-001122AABBCC.name"));
 }
 
+TEST(FileBondStore, DeviceClassSurvivesRestartsAndForgetting)
+{
+    TempDir dir;
+    FileBondStore store(dir.path());
+
+    EXPECT_EQ(0u, store.loadClass(kHeadset));
+    store.saveClass(kHeadset, 0x240904);
+    EXPECT_EQ(0x240904u, store.loadClass(kHeadset));
+    EXPECT_TRUE(dir.exists("bond-001122DDEEFF.cod"));
+
+    FileBondStore reopened(dir.path());
+    EXPECT_EQ(0x240904u, reopened.loadClass(kHeadset));
+    store.saveKey(kLocal, keyFor(kHeadset, 1));
+    auto entries = reopened.list(kLocal);
+    ASSERT_EQ(1u, entries.size());
+    EXPECT_EQ(0x240904u, entries[0].classOfDevice);
+
+    reopened.forget(kHeadset);
+    EXPECT_EQ(0u, reopened.loadClass(kHeadset));
+    EXPECT_FALSE(dir.exists("bond-001122DDEEFF.cod"));
+}
+
 TEST(FileBondStore, ListsThePairingsOfOneAdapterOnly)
 {
     TempDir dir;

@@ -2,12 +2,16 @@
 // The composition root: builds the real objects of the console, wires them
 // together and runs the service. Nothing else in the program knows which
 // implementation sits behind an interface.
+#include <cerrno>
 #include <chrono>
+#include <cstring>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <sys/thr.h>
 #include <unistd.h>
 
@@ -34,6 +38,9 @@
 #include "service/service.hpp"
 #include "service/settings.hpp"
 #include "web_page.h"
+#ifdef SONO_EMBED_SELF
+#include "self_elf.h"
+#endif
 
 // The version comes from the VERSION file, through the build.
 #ifndef SONO_VERSION
@@ -53,6 +60,53 @@ constexpr const char* kSettingsPath = "/data/sono/settings";
 // replaces a running copy instead of leaving two stacks fighting over the
 // same Bluetooth radio.
 constexpr const char* kProcessName = "sono.elf";
+
+// The home screen tile opens the web interface, which needs this payload to
+// be running. The cached page asks elfldr to load this copy (Kraken Mount's
+// "start on open"). Stage 2 of the build embeds stage 1, so a newly sent ELF
+// always refreshes the copy the tile starts, without another upload.
+void saveSelfCopy()
+{
+#ifndef SONO_EMBED_SELF
+    return;
+#else
+    if (self_elf_len == 0)
+    {
+        return;
+    }
+    ::mkdir(kDirBase, 0755); // already there on a normal run
+    const std::string path = std::string(kDirBase) + "/sono.elf";
+
+    int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd >= 0)
+    {
+        std::vector<unsigned char> previous(self_elf_len);
+        const ssize_t got = ::read(fd, previous.data(), previous.size());
+        ::close(fd);
+        if (got == static_cast<ssize_t>(self_elf_len) && std::memcmp(previous.data(), self_elf, self_elf_len) == 0)
+        {
+            return; // already the same bytes
+        }
+    }
+
+    const std::string temporary = path + ".tmp";
+    fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0755);
+    if (fd < 0)
+    {
+        sono::logLine("self-copy: cannot write %s (errno %d)", temporary.c_str(), errno);
+        return;
+    }
+    const bool written = ::write(fd, self_elf, self_elf_len) == static_cast<ssize_t>(self_elf_len) && ::fsync(fd) == 0;
+    ::close(fd);
+    if (!written || ::rename(temporary.c_str(), path.c_str()) != 0)
+    {
+        ::unlink(temporary.c_str());
+        sono::logLine("self-copy: could not save %s (errno %d)", path.c_str(), errno);
+        return;
+    }
+    sono::logLine("self-copy: saved %s (%u bytes): the home screen tile starts it", path.c_str(), self_elf_len);
+#endif
+}
 
 // Takes the lock on `lockFd`, replacing an older copy if one is running, and
 // serves until told to quit. 0 on a normal end, 1 when another copy keeps the
@@ -95,6 +149,7 @@ int run(sono::LogBuffer& buffer, int lockFd)
     // including this one, briefly, had it claimed the name before knowing it
     // would actually get to keep running.
     thr_set_name(-1, kProcessName); // -1: the calling thread
+    saveSelfCopy();                 // before the UI can be opened from the tile
 
     sono::AvcapLibrary avcap;
     sono::AvcapCapture capture(avcap);
@@ -117,15 +172,15 @@ int run(sono::LogBuffer& buffer, int lockFd)
     sono::Radio radio(transport, bonds, usb, firmware, capture, clock);
     sono::Ps5AppInstaller installer;
     sono::HomeScreenShortcut shortcut(installer,
-                                       std::string_view(reinterpret_cast<const char*>(icon_png), icon_png_len));
+                                      std::string_view(reinterpret_cast<const char*>(icon_png), icon_png_len));
 
     // The home screen entry that opens the web interface.
     shortcut.install(sono::kDefaultPort);
 
     sono::SettingsFile settings(kSettingsPath);
     sono::Service service(radio, usb, shortcut, settings, buffer,
-                           std::string_view(reinterpret_cast<const char*>(web_page), web_page_len),
-                           sono::consoleModelName(), sono::localIpv4Address());
+                          std::string_view(reinterpret_cast<const char*>(web_page), web_page_len),
+                          sono::consoleModelName(), sono::localIpv4Address());
 
     service.run(opened == 1); // true = the capture is already running
     capture.close();

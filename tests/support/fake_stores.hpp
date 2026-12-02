@@ -54,6 +54,15 @@ class FakeBondStore final : public IBondStore
     {
         m_names[peer] = name;
     }
+    std::uint32_t loadClass(const BdAddr& peer) override
+    {
+        auto it = m_classes.find(peer);
+        return it == m_classes.end() ? 0 : it->second;
+    }
+    void saveClass(const BdAddr& peer, std::uint32_t classOfDevice) override
+    {
+        m_classes[peer] = classOfDevice;
+    }
 
     std::vector<BondEntry> list(const BdAddr& local) override
     {
@@ -62,7 +71,11 @@ class FakeBondStore final : public IBondStore
         {
             if (k.first == local)
             {
-                out.push_back({k.second, loadName(k.second)});
+                BondEntry entry;
+                entry.peer = k.second;
+                entry.name = loadName(k.second);
+                entry.classOfDevice = loadClass(k.second);
+                out.push_back(entry);
             }
         }
         return out;
@@ -74,10 +87,12 @@ class FakeBondStore final : public IBondStore
             it = it->first.second == peer ? m_keys.erase(it) : std::next(it);
         }
         m_names.erase(peer);
+        m_classes.erase(peer);
     }
 
     // for tests
-    void put(const BdAddr& local, const BdAddr& peer, std::uint8_t fill = 0x5a, const char* name = "")
+    void put(const BdAddr& local, const BdAddr& peer, std::uint8_t fill = 0x5a, const char* name = "",
+             std::uint32_t classOfDevice = 0)
     {
         BondKey k;
         k.have = true;
@@ -89,6 +104,10 @@ class FakeBondStore final : public IBondStore
         {
             m_names[peer] = name;
         }
+        if (classOfDevice != 0)
+        {
+            m_classes[peer] = classOfDevice;
+        }
     }
     std::size_t keyCount() const
     {
@@ -99,6 +118,7 @@ class FakeBondStore final : public IBondStore
   private:
     std::map<std::pair<BdAddr, BdAddr>, BondKey> m_keys;
     std::map<BdAddr, std::string> m_names;
+    std::map<BdAddr, std::uint32_t> m_classes;
 };
 
 class FakeUsbDirectory final : public IUsbDirectory

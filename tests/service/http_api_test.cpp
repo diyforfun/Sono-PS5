@@ -14,6 +14,7 @@ using namespace sono::testing;
 using ::testing::_;
 using ::testing::AtLeast;
 using ::testing::InSequence;
+using ::testing::Invoke;
 using ::testing::Return;
 
 namespace
@@ -34,6 +35,24 @@ TEST_F(HttpApi, ServesThePageWithoutCorsHeaders)
 
     EXPECT_EQ(std::string::npos, fullAnswer("GET /api/status HTTP/1.0\r\n\r\n").find("Access-Control"));
     EXPECT_EQ(0u, fullAnswer("OPTIONS /api/connect HTTP/1.0\r\n\r\n").find("HTTP/1.0 405"));
+}
+
+// The home screen tile opens a cached copy of the page when the payload is
+// off, so the browser must be allowed to keep both the page and its manifest.
+TEST_F(HttpApi, ServesTheAppCacheManifestForTheHomeScreenTile)
+{
+    ASSERT_TRUE(startService());
+    std::string body;
+
+    EXPECT_EQ(200, request("GET", "/sono.appcache", body));
+    EXPECT_NE(std::string::npos, body.find("CACHE MANIFEST"));
+    EXPECT_NE(std::string::npos, body.find("CACHE:\n/\nNETWORK:\n*\n"));
+
+    const std::string answer = fullAnswer("GET /sono.appcache HTTP/1.0\r\n\r\n");
+    EXPECT_NE(std::string::npos, answer.find("Content-Type: text/cache-manifest"));
+    EXPECT_NE(std::string::npos, answer.find("Cache-Control: no-cache"));
+    EXPECT_NE(std::string::npos, fullAnswer("GET / HTTP/1.0\r\n\r\n").find("Cache-Control: no-cache"));
+    EXPECT_NE(std::string::npos, fullAnswer("GET /api/status HTTP/1.0\r\n\r\n").find("Cache-Control: no-store"));
 }
 
 TEST_F(HttpApi, ReadyNotificationNamesTheAddress)
@@ -323,13 +342,58 @@ TEST_F(HttpApi, TheLastPairedDeviceIsPagedAgainWhenTheRadioOpens)
     std::string body;
 
     EXPECT_EQ(200, request("POST", "/api/radio/on?adapter=internal", body));
-    EXPECT_TRUE(waitFor([&] { return sink.has("radio: paging the last connected device " + std::string(kSpeakerAddress)); },
-                        2000));
+    EXPECT_TRUE(waitFor(
+        [&] { return sink.has("radio: paging the last connected device " + std::string(kSpeakerAddress)); }, 2000));
     EXPECT_TRUE(waitFor([&] { return stateName() == "streaming"; }, 2000));
     // a successful stream is remembered for the next run
     stopService();
     port = 0;
     EXPECT_NE("", SettingsFile(settingsRoot.file("settings")).load().lastPeer);
+}
+
+TEST_F(HttpApi, AnIdleRadioPagingTheDeviceAgainAfterTheLinkEnds)
+{
+    Settings saved;
+    saved.autostart = true;
+    saved.lastPeer = kSpeakerAddress;
+    ASSERT_TRUE(settings.save(saved));
+    ON_CALL(radio, hasBond(_)).WillByDefault(Return(true));
+    streamingForMs.store(80); // the speaker drops out shortly after each link
+
+    ASSERT_TRUE(startService());
+    std::string body;
+    ASSERT_EQ(200, request("POST", "/api/radio/on?adapter=internal", body));
+    ASSERT_TRUE(waitForState("streaming", 3000));
+    // The first session ends by itself (as it does when rest mode switches
+    // the speaker off). While idle, the service must page the device again.
+    ASSERT_TRUE(waitForState("idle", 3000));
+    EXPECT_TRUE(waitFor(
+        [&] { return sink.has("radio: paging the last connected device " + std::string(kSpeakerAddress) + " again"); },
+        4000));
+    EXPECT_TRUE(waitForState("streaming", 3000));
+}
+
+TEST_F(HttpApi, AnExplicitDisconnectStopsTheAutomaticReconnect)
+{
+    Settings saved;
+    saved.autostart = true;
+    saved.lastPeer = kSpeakerAddress;
+    ASSERT_TRUE(settings.save(saved));
+    ON_CALL(radio, hasBond(_)).WillByDefault(Return(true));
+
+    ASSERT_TRUE(startService());
+    std::string body;
+    ASSERT_EQ(200, request("POST", "/api/radio/on?adapter=internal", body));
+    ASSERT_TRUE(waitForState("streaming", 3000));
+    ASSERT_EQ(200, request("POST", "/api/disconnect", body));
+    ASSERT_TRUE(waitForState("idle", 3000));
+
+    // An explicit stop is a choice, not a lost link: no retry behind the
+    // user's back, even though autostart is on and the pairing is still there.
+    const int before = sink.count("radio: paging the last connected device");
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    EXPECT_EQ(before, sink.count("radio: paging the last connected device"));
+    EXPECT_EQ(std::string("idle"), stateName());
 }
 
 TEST_F(HttpApi, ThePageComesBackAfterTheListeningSocketFails)
@@ -338,8 +402,8 @@ TEST_F(HttpApi, ThePageComesBackAfterTheListeningSocketFails)
     failServerForTest();
     std::string body;
 
-    ASSERT_TRUE(waitFor([&] { return sink.has("web: the listening socket failed, starting the HTTP server again"); },
-                        3000));
+    ASSERT_TRUE(
+        waitFor([&] { return sink.has("web: the listening socket failed, starting the HTTP server again"); }, 3000));
     EXPECT_EQ(200, request("GET", "/api/status", body));
 }
 
@@ -511,6 +575,18 @@ class WithRadioOn : public HttpApi
 };
 } // namespace
 
+// After rest mode the USB device is re-enumerated and the old HCI fd answers
+// ENOTTY to every command. The service must open the controller again instead
+// of paging the speaker through a dead transport.
+TEST_F(WithRadioOn, AStaleHciTransportIsOpenedAgain)
+{
+    ON_CALL(radio, broken()).WillByDefault(Return(true));
+
+    EXPECT_TRUE(waitFor([&] { return radioOpens.load() >= 2 && radioCloses.load() >= 1; }, 4000));
+    ON_CALL(radio, broken()).WillByDefault(Return(false));
+    EXPECT_TRUE(waitFor([&] { return status().find("\"on\":true") != std::string::npos; }, 2000));
+}
+
 TEST_F(WithRadioOn, ScanListsDevicesWithTheirNamesEscaped)
 {
     std::string body;
@@ -533,6 +609,7 @@ TEST_F(WithRadioOn, DevicesAlsoShowPairedOnesThatWereNotSeen)
     BondEntry b;
     b.peer = BdAddr{{0xCC, 0xBB, 0xAA, 0x22, 0x11, 0x00}};
     b.name = "Creative";
+    b.classOfDevice = 0x240904;
     ON_CALL(radio, bonds()).WillByDefault(Return(std::vector<BondEntry>{b}));
     ON_CALL(radio, hasBond(_)).WillByDefault(Return(true));
 
@@ -545,6 +622,7 @@ TEST_F(WithRadioOn, DevicesAlsoShowPairedOnesThatWereNotSeen)
         3000));
     EXPECT_NE(std::string::npos, body.find("\"addr\":\"00:11:22:AA:BB:CC\""));
     EXPECT_NE(std::string::npos, body.find("\"bonded\":true"));
+    EXPECT_NE(std::string::npos, body.find("\"cod\":" + std::to_string(b.classOfDevice)));
 }
 
 TEST_F(WithRadioOn, ASeenDeviceWithoutANameGetsTheNameOfItsBond)
@@ -758,8 +836,7 @@ TEST_F(WithRadioOn, LiveLinkRssiIsShownForThePlayingDevice)
     std::string body;
     request("POST", std::string("/api/connect?addr=") + kSpeakerAddress, body);
     ASSERT_TRUE(waitForState("streaming", 3000));
-    ASSERT_TRUE(waitFor([&] { return status().find("\"rssi\":-55") != std::string::npos; }, 3000))
-        << status();
+    ASSERT_TRUE(waitFor([&] { return status().find("\"rssi\":-55") != std::string::npos; }, 3000)) << status();
 }
 
 // A controller that reports RSSI 0 means "no reading": it must not reach the

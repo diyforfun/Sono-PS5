@@ -74,6 +74,11 @@ std::string FileBondStore::namePath(const BdAddr& peer) const
     return m_dir + "/bond-" + hexAddress(peer) + ".name";
 }
 
+std::string FileBondStore::classPath(const BdAddr& peer) const
+{
+    return m_dir + "/bond-" + hexAddress(peer) + ".cod";
+}
+
 bool FileBondStore::hasKey(const BdAddr& local, const BdAddr& peer)
 {
     // A key file cut short by a killed payload must not count as a pairing:
@@ -148,6 +153,40 @@ void FileBondStore::saveName(const BdAddr& peer, const std::string& name)
     std::fclose(f);
 }
 
+std::uint32_t FileBondStore::loadClass(const BdAddr& peer)
+{
+    const std::string text = readSmall(classPath(peer), 6);
+    unsigned value = 0;
+
+    if (text.size() != 6 || std::sscanf(text.c_str(), "%6x", &value) != 1)
+    {
+        return 0;
+    }
+    return value & 0xffffff;
+}
+
+void FileBondStore::saveClass(const BdAddr& peer, std::uint32_t classOfDevice)
+{
+    // Same write-then-rename as the key file: a killed payload must not leave
+    // half a class behind.
+    const std::string path = classPath(peer);
+    const std::string temporary = path + ".tmp";
+    char text[7];
+
+    std::snprintf(text, sizeof text, "%06x", classOfDevice & 0xffffffu);
+    std::FILE* f = std::fopen(temporary.c_str(), "wb");
+    if (f == nullptr)
+    {
+        return;
+    }
+    const bool written = std::fwrite(text, 1, 6, f) == 6;
+    const bool closed = std::fclose(f) == 0;
+    if (!written || !closed || std::rename(temporary.c_str(), path.c_str()) != 0)
+    {
+        std::remove(temporary.c_str());
+    }
+}
+
 std::vector<BondEntry> FileBondStore::list(const BdAddr& local)
 {
     std::vector<BondEntry> out;
@@ -168,6 +207,7 @@ std::vector<BondEntry> FileBondStore::list(const BdAddr& local)
             continue;
         }
         entry.name = loadName(entry.peer);
+        entry.classOfDevice = loadClass(entry.peer);
         out.push_back(entry);
         if (out.size() >= 16)
         {
@@ -198,6 +238,7 @@ void FileBondStore::forget(const BdAddr& peer)
         closedir(d);
     }
     std::remove(namePath(peer).c_str());
+    std::remove(classPath(peer).c_str());
 }
 
 } // namespace sono
