@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/icon0.png" alt="Sono" width="160" />
+
 # Sono PS5
 
 <h3>PS5 蓝牙音频控制台 · 单页极简界面</h3>
