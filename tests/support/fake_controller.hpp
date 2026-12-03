@@ -111,6 +111,7 @@ class FakeController final : public IHciTransport
             AlreadyConnected
         } page = Page::Accept;
         std::uint8_t failStatus = 0x04;
+        int timeoutsBeforeSuccess = 0;   // first N pages fail with failStatus, then Accept
         std::uint32_t pageDelayMs = 300;
         bool authFails = false; // authentication status 0x06 (a stale key)
         bool encrypts = true;   // encryption change after authentication

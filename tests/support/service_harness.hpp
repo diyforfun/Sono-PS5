@@ -81,6 +81,9 @@ class ServiceHarness : public ::testing::Test
     std::atomic<int> radioOpens{0};  // how often the mock controller was opened
     std::atomic<int> radioCloses{0}; // and closed
     std::atomic<int> streamCalls{0};
+    // Hold the stream observer back so no audio packet is reported yet; lets
+    // tests check the state stays "connecting" until sound actually starts.
+    std::atomic<bool> holdFirstPacket{false};
     std::atomic<bool> lastStreamCapturing{false};
     std::atomic<int> streamingForMs{0}; // how long stream() blocks at most (0 = until a stop)
     std::atomic<bool> connectWorks{true};

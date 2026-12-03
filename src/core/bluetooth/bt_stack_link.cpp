@@ -40,6 +40,15 @@ void setPageVariant(CreateConn req, int attempt)
 }
 } // namespace
 
+// Paging is probabilistic: a speaker in rest mode listens only in short
+// windows, and the console's own page scan competes for the same radio. On the
+// console a single page very often comes back "page timeout" (0x04) while the
+// device is on and a moment later answers just fine. So a timeout is worth
+// retrying, not a reason to fail the whole Connect click. This mirrors what
+// the old per-click retry loop at the page achieved, but inside one request
+// so the user does not have to press Connect several times.
+constexpr int kPageAttempts = 4;
+
 // Pages the device until the controller answers. The console's page scan takes
 // almost all the radio time on this chip, so pageDevice() turns scanning off
 // for the whole page; the controller needs about a second to find the device
@@ -47,7 +56,7 @@ void setPageVariant(CreateConn req, int attempt)
 // tells).
 bool BtStack::pageAttempts(std::uint8_t* req)
 {
-    for (int attempt = 1; attempt <= 3; attempt++)
+    for (int attempt = 1; attempt <= kPageAttempts; attempt++)
     {
         setPageVariant(req, attempt);
         clearConnectResult();
@@ -55,20 +64,32 @@ bool BtStack::pageAttempts(std::uint8_t* req)
         {
             return false;
         }
-        // the controller's page timeout is 15 s, so a device that does not
+        // the controller's page timeout is ~5 s, so a device that does not
         // answer costs one timeout here, not four
         const bool answered = wait([this] { return m_connDone; }, 12000);
         if (answered)
         {
             // "command not allowed now" / "rejected, limited resources" / "busy":
-            // the controller is still tearing the last link down
-            if (m_connStatus == 0x0c || m_connStatus == 0x0d || m_connStatus == 0x3a)
+            // the controller is still tearing the last link down.
+            // "page timeout" (0x04): the device did not hear this page; a
+            // different page variant often reaches it on the next try.
+            const std::uint8_t status = static_cast<std::uint8_t>(m_connStatus);
+            const bool retryable = status == 0x0c || status == 0x0d || status == 0x3a || status == 0x04;
+            if (retryable && attempt < kPageAttempts)
             {
-                logLine("connection: %s (try %d)", hciStatusName(static_cast<unsigned>(m_connStatus)), attempt);
+                logLine("connection: %s (try %d)", hciStatusName(status), attempt);
                 clearConnectResult();
-                poll(1000);
+                cmd(hci::kCreateConnCancel, m_target.data(), 6);
+                // Give the device time to open another page scan window and
+                // the controller time to clear the failed page. poll() returns
+                // as soon as an event is pending, so on a busy controller four
+                // retries can all land in the same second; wait() pumps events
+                // until the delay really passed.
+                wait([this] { return false; }, 700, false);
                 continue;
             }
+            // Last attempt (or a status no retry helps): hand the status to
+            // pageDevice() so it can report why the connection failed.
             return true;
         }
         logLine("connection: no answer (try %d)", attempt);
@@ -77,7 +98,8 @@ bool BtStack::pageAttempts(std::uint8_t* req)
         // the controller can answer late (seen: "unknown connection" after the
         // 12 s wait). A final status ends the paging instead of costing another
         // 12 s round; a busy one is still worth retrying.
-        if (m_connDone && m_connStatus != 0 && m_connStatus != 0x0c && m_connStatus != 0x0d && m_connStatus != 0x3a)
+        if (m_connDone && m_connStatus != 0 && m_connStatus != 0x0c && m_connStatus != 0x0d && m_connStatus != 0x3a &&
+            m_connStatus != 0x04)
         {
             return true;
         }
@@ -310,6 +332,12 @@ void BtStack::linkReset()
 // connect to (and pair with, when no bond exists) a chosen device
 bool BtStack::connectTo(const BdAddr& peer)
 {
+    // The user scans for a new device and taps Connect while the inquiry is
+    // still collecting results. The controller answers Create Connection with
+    // "command not allowed now" (0x0c) the whole time, so one click fails
+    // before any real page is even attempted. Stop the scan first.
+    stopAsyncScan();
+
     const BtDevice* d = nullptr;
     std::uint8_t psrm = 1;
     std::uint16_t clock = 0;

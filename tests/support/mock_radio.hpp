@@ -24,6 +24,7 @@ class MockRadio : public IRadio
     MOCK_METHOD(bool, scanAsyncStart, (std::uint32_t timeoutMs), (override));
     MOCK_METHOD(bool, scanAsyncActive, (), (override));
     MOCK_METHOD(std::vector<BtDevice>, devices, (), (override));
+    MOCK_METHOD(bool, consumeDevicesDirty, (), (override));
     MOCK_METHOD(std::vector<BondEntry>, bonds, (), (override));
     MOCK_METHOD(bool, hasBond, (const BdAddr& peer), (override));
     MOCK_METHOD(void, forget, (const BdAddr& peer), (override));
@@ -51,6 +52,7 @@ class MockRadio : public IRadio
         ON_CALL(*this, volume()).WillByDefault(::testing::Return(-1));
         ON_CALL(*this, linkRssi()).WillByDefault(::testing::Return(-128));
         ON_CALL(*this, broken()).WillByDefault(::testing::Return(false));
+        ON_CALL(*this, consumeDevicesDirty()).WillByDefault(::testing::Return(false));
     }
 };
 

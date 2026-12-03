@@ -232,6 +232,8 @@ void FakeController::respond(std::uint16_t opcode, const Bytes& p)
         m_scheduled.erase(std::remove_if(m_scheduled.begin(), m_scheduled.end(),
                                          [](const Scheduled& s) { return !s.isAcl && s.data[0] == 0x01; }),
                           m_scheduled.end());
+        // a real controller reports the cancelled inquiry as complete
+        event(0x01, {0x01}, 50);
         break;
     case kRemoteNameRequest: {
         const BdAddr address = addressFrom(p.data());
@@ -266,7 +268,12 @@ void FakeController::respond(std::uint16_t opcode, const Bytes& p)
     }
     case kCreateConn: {
         status(opcode, 0);
-        if (remote.page == Remote::Page::Accept)
+        if (remote.timeoutsBeforeSuccess > 0)
+        {
+            remote.timeoutsBeforeSuccess--;
+            connectionComplete(remote.failStatus, remote.pageDelayMs);
+        }
+        else if (remote.page == Remote::Page::Accept)
         {
             connectionComplete(0, remote.pageDelayMs);
         }

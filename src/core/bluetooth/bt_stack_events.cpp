@@ -41,6 +41,9 @@ void BtStack::poll(std::uint32_t timeoutMs)
     // finish a non-blocking inquiry started during a stream; results have
     // arrived as events above, this only cancels it when its window closes
     scanAsyncPoll();
+    // name devices that answered an async inquiry without their EIR name;
+    // one request per poll(), never waiting, so playback keeps its timing
+    asyncNamePoll();
 
     // the once a second callback (setTick)
     if (m_tick)

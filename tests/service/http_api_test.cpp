@@ -752,6 +752,26 @@ TEST_F(WithRadioOn, AudioSetupFailureStopsTheAudioAndSaysSo)
     ASSERT_TRUE(waitFor([&] { return status().find("audio setup failed") != std::string::npos; }, 3000));
 }
 
+// Clicking Connect must say "connecting" at once and only say "connected"
+// once the first audio packet is really on its way. A link that is up with no
+// packets yet is not sound.
+TEST_F(WithRadioOn, StaysConnectingUntilTheFirstAudioPacketIsSent)
+{
+    std::string body;
+    holdFirstPacket.store(true);
+
+    ASSERT_EQ(200, request("POST", std::string("/api/connect?addr=") + kSpeakerAddress, body));
+    // Accepted immediately: the badge says connecting, never connected.
+    ASSERT_TRUE(waitFor([&] { return stateName() == "connecting"; }, 2000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ("connecting", stateName());
+    EXPECT_EQ(std::string::npos, status().find("\"state\":\"streaming\""));
+
+    // Once the stream sends a packet the status flips to streaming.
+    holdFirstPacket.store(false);
+    ASSERT_TRUE(waitForState("streaming", 3000));
+}
+
 TEST_F(WithRadioOn, ADeviceThatDialsInIsAdoptedAndStreams)
 {
     std::string body;
@@ -798,6 +818,34 @@ TEST_F(WithRadioOn, ATickPublishesThePeerName)
     request("POST", std::string("/api/connect?addr=") + kSpeakerAddress, body);
     ASSERT_TRUE(waitForState("streaming", 3000));
     EXPECT_NE(std::string::npos, status().find("\"addr\":\"00:11:22:33:44:55\""));
+}
+
+TEST_F(WithRadioOn, ANameLearnedWhileStreamingIsPublishedOnTick)
+{
+    std::string body;
+    request("POST", std::string("/api/connect?addr=") + kSpeakerAddress, body);
+    ASSERT_TRUE(waitForState("streaming", 3000));
+
+    // A name learned after the inquiry ended is only in the radio's device
+    // list. Without the dirty flag the page would keep the address until the
+    // user scans again.
+    ON_CALL(radio, devices()).WillByDefault(Invoke([] {
+        std::vector<BtDevice> out;
+        BtDevice d;
+        d.address = BdAddr{{0x42, 0, 0, 0, 0, 0}};
+        d.name = "Learned From Remote Name";
+        d.rssi = -55;
+        d.classOfDevice = 0x240420;
+        out.push_back(d);
+        return out;
+    }));
+    ON_CALL(radio, consumeDevicesDirty()).WillByDefault(Return(true));
+    ASSERT_TRUE(waitFor(
+        [&] {
+            request("GET", "/api/devices", body);
+            return body.find("Learned From Remote Name") != std::string::npos;
+        },
+        3000));
 }
 
 TEST_F(WithRadioOn, SavePeerNameIsCalledAfterConnecting)

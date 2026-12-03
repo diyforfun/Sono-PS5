@@ -176,6 +176,13 @@ Service::PostResult Service::post(std::string_view command, std::string_view add
             // an old Disconnect must not end this connection; one that comes
             // after this point must, even before the radio thread starts it
             m_disconnectRequested.store(false);
+            // Show "connecting" the moment the request is accepted. The radio
+            // thread may still be finishing its previous loop, so without this
+            // the page would keep showing "not connected" until it starts.
+            // publishStream() promotes this to "streaming" only once the first
+            // media packet has really gone out (see below).
+            m_state = State::Connecting;
+            m_message = "connecting";
         }
     }
 
@@ -447,6 +454,15 @@ void Service::publishStream(int rate, int queueMs, int packetsPerSecond, long pa
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_stream = StreamInfo{rate, queueMs, packetsPerSecond, packets};
+    // "Connected" means sound is actually reaching the device, not merely
+    // that paging/AVDTP succeeded. The stream loop reports the packet count;
+    // promote to Streaming on the first packet it really sent. Until then the
+    // page keeps saying "connecting".
+    if (packets > 0 && m_state == State::Connecting)
+    {
+        m_state = State::Streaming;
+        m_message = "streaming to " + m_peerName;
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -703,6 +719,14 @@ void Service::tick()
     }
     m_scanWasActive = scanning;
 
+    // A name learned while streaming arrives after the inquiry has ended, so
+    // the scan transitions above do not cover it. Publish as soon as the radio
+    // reports a change instead of waiting for the user to scan again.
+    if (m_radio.consumeDevicesDirty())
+    {
+        publishDevices();
+    }
+
     if (state == State::Scanning || state == State::Idle)
     {
         publishDevices();
@@ -818,7 +842,9 @@ void Service::runSession(bool capturing, const BdAddr* address)
         // "nearby" to "paired" immediately instead of waiting for the
         // session to end.
         publishDevices();
-        setState(State::Streaming, "streaming to %s", m_radio.peerName().c_str());
+        // Still Connecting here. publishStream() flips it to Streaming when
+        // the stream loop reports its first media packet, so the page cannot
+        // say "connected" while there is no sound yet.
         m_radio.stream(capturing);
         m_radio.stopAudio();
     }

@@ -93,6 +93,42 @@ TEST_F(BtFixture, ADeviceWithoutANameIsNamedAfterTheScan)
     EXPECT_TRUE(sink.has("is 'WH-1000XM5'"));
 }
 
+TEST_F(BtFixture, AnAsyncScanNamesADeviceWithoutWaitingInPoll)
+{
+    // A device whose EIR carries no name shows as a bare address after an
+    // async scan. The name must be fetched over several poll() calls, never
+    // with a blocking wait inside tick().
+    const auto unnamed = device(0x43, "");
+    controller.inquiryDevices = {unnamed};
+    controller.remoteNames[unnamed.address] = "NDZ-03-GA";
+    controller.inquiryDurationMs = 1000;
+    startExternal();
+    ASSERT_TRUE(stack.scanAsyncStart(5000)) << sink.all();
+
+    // Collect the inquiry result and its completion.
+    for (int i = 0; i < 10 && stack.scanAsyncActive(); i++)
+    {
+        stack.poll(200);
+    }
+    ASSERT_FALSE(stack.scanAsyncActive());
+    ASSERT_EQ(1u, stack.devices().size());
+    EXPECT_TRUE(stack.devices()[0].name.empty());
+
+    // One request goes out per poll; the event comes back on a later poll.
+    bool named = false;
+    for (int i = 0; i < 12 && !named; i++)
+    {
+        stack.poll(100);
+        named = stack.devices()[0].name == "NDZ-03-GA";
+    }
+    EXPECT_TRUE(named) << sink.all();
+    EXPECT_TRUE(controller.sawCommand(kRemoteNameRequest));
+    EXPECT_EQ("NDZ-03-GA", stack.devices()[0].name);
+    // The service republishes as soon as the name lands; no extra scan needed.
+    EXPECT_TRUE(stack.consumeDevicesDirty());
+    EXPECT_FALSE(stack.consumeDevicesDirty());
+}
+
 TEST_F(BtFixture, ANameThatNeverComesIsCancelled)
 {
     const InquiryDevice xm5 = device(0x41, "");

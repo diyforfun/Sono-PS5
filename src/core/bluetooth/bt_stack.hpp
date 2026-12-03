@@ -136,9 +136,22 @@ class BtStack
     {
         return m_scanAsync;
     }
+    // A Create Connection during an inquiry is answered with 0x0c ("command
+    // not allowed now"). Cancel a running async scan and wait for the
+    // controller before paging; keeps the devices already found.
+    void stopAsyncScan();
     const std::vector<BtDevice>& devices() const
     {
         return m_devices;
+    }
+    // True when the list changed since the last call. Used by the service to
+    // republish devices after a name learned from an async scan, which happens
+    // after the inquiry has ended and would otherwise wait for another scan.
+    bool consumeDevicesDirty()
+    {
+        const bool dirty = m_devicesDirty;
+        m_devicesDirty = false;
+        return dirty;
     }
     void setScan(int mode); // 0 off, 1 inquiry, 2 page, 3 both
     void restoreScan();     // what paired devices connect by: see the definition
@@ -291,6 +304,7 @@ class BtStack
     void runInquiry(std::uint32_t timeoutMs);
     void scanAsyncPoll(); // called from poll() to finish a non-blocking inquiry
     void fetchNames();
+    void asyncNamePoll(); // one non-blocking name request step, called from poll()
     void fetchName(BtDevice& device);
 
     // link
@@ -398,6 +412,7 @@ class BtStack
 
     // inquiry
     std::vector<BtDevice> m_devices;
+    bool m_devicesDirty = false; // a result or a learned name needs republishing
     bool m_inqDone = false;
     bool m_inqStatusDone = false; // the Command Status of our Inquiry arrived
     int m_inqStatus = -1;
@@ -411,6 +426,12 @@ class BtStack
     bool m_nameDone = false; // its completion arrived
     BdAddr m_namePeer{};
     std::string m_name;
+    // Non-blocking naming of devices found by an async (while streaming) scan.
+    // fetchName() waits, and tick() runs inside poll(), so it cannot be used
+    // there. asyncNamePoll() sends one request per poll() and uses the events.
+    std::vector<BdAddr> m_nameQueue;
+    bool m_namePending = false; // a request is out, waiting for its event
+    std::uint64_t m_nameDeadline = 0;
 
     // flow control: `m_credits` ACL buffers free of `m_creditsMax`; `m_inflight`
     // is a ring of send times of packets not yet reported completed

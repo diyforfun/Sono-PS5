@@ -59,6 +59,12 @@ class IRadio
     virtual bool scanAsyncStart(std::uint32_t timeoutMs) = 0;
     virtual bool scanAsyncActive() = 0;
     virtual std::vector<BtDevice> devices() = 0;
+    // A device was found or named since the last publish. The default keeps
+    // simple mocks working; the real radio forwards BtStack's dirty flag.
+    virtual bool consumeDevicesDirty()
+    {
+        return false;
+    }
     // Devices paired with the adapter in use, whether or not they were seen.
     virtual std::vector<BondEntry> bonds() = 0;
     virtual bool hasBond(const BdAddr& peer) = 0;
@@ -152,6 +158,10 @@ class Radio final : public IRadio
     std::vector<BtDevice> devices() override
     {
         return m_bt.devices();
+    }
+    bool consumeDevicesDirty() override
+    {
+        return m_bt.consumeDevicesDirty();
     }
     std::vector<BondEntry> bonds() override
     {

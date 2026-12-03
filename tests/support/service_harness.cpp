@@ -109,7 +109,7 @@ void ServiceHarness::setUpDefaultRadio()
         while (!m_stopFlag.load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            if (m_observer)
+            if (m_observer && !holdFirstPacket.load())
             {
                 m_observer(48000, 20, 49, ++packets);
             }

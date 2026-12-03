@@ -102,6 +102,7 @@ void BtStack::onInquiryRecord(const std::uint8_t* rec, std::int32_t rssi, const 
         logLine("found %s '%s' (%s, class %06x, rssi %d)%s", addressText(dev->address).c_str(), dev->name.c_str(),
                 deviceClassName(dev->classOfDevice), dev->classOfDevice, dev->rssi, tag);
     }
+    m_devicesDirty = true;
 }
 
 // A device that answers the inquiry without its name (Sony headsets do) is
@@ -260,6 +261,7 @@ bool BtStack::scanAsyncStart(std::uint32_t timeoutMs)
     // new devices keep their (EIR) name or their address until an idle scan.
     const std::vector<BtDevice> previous = m_devices;
     m_devices.clear();
+    m_devicesDirty = true;
     m_inqDone = false;
     m_inqStatusDone = false;
     m_inqStatus = -1;
@@ -300,6 +302,111 @@ bool BtStack::scanAsyncStart(std::uint32_t timeoutMs)
     return true;
 }
 
+// Fills in names for devices an async scan found without an EIR name. tick()
+// runs inside poll(), so this advances one request per call and never waits:
+// send the Remote Name Request, let the following pump() deliver the event,
+// and write the name into the device on the next call. A request that times
+// out is cancelled and the next device is tried.
+void BtStack::asyncNamePoll()
+{
+    if (!m_nameQueue.empty() && !m_namePending)
+    {
+        const BdAddr peer = m_nameQueue.front();
+        BtDevice* device = nullptr;
+        for (BtDevice& d : m_devices)
+        {
+            if (d.address == peer)
+            {
+                device = &d;
+                break;
+            }
+        }
+        if (device == nullptr || !device->name.empty())
+        {
+            m_nameQueue.erase(m_nameQueue.begin());
+            return;
+        }
+        std::uint8_t req[10];
+        std::memcpy(req, peer.data(), 6);
+        req[6] = device->pageScanRepMode;
+        req[7] = 0;
+        putLe16(req + 8, device->clockOffset);
+        m_nameStatusDone = false;
+        m_nameStatus = -1;
+        m_nameDone = false;
+        m_namePeer = peer;
+        m_name.clear();
+        if (cmd(hci::kRemoteNameRequest, req, 10))
+        {
+            m_namePending = true;
+            m_nameDeadline = m_clock.nowMs() + kNameStatusMs + kNameMs;
+            return;
+        }
+        m_nameQueue.erase(m_nameQueue.begin());
+        return;
+    }
+
+    if (!m_namePending)
+    {
+        return;
+    }
+    if (m_nameDone)
+    {
+        if (m_nameStatus == 0 && !m_name.empty())
+        {
+            for (BtDevice& d : m_devices)
+            {
+                if (d.address == m_namePeer)
+                {
+                    d.name = m_name;
+                    m_devicesDirty = true;
+                    logLine("scan: %s is '%s'", addressText(d.address).c_str(), d.name.c_str());
+                    break;
+                }
+            }
+        }
+        m_namePending = false;
+        if (!m_nameQueue.empty())
+        {
+            m_nameQueue.erase(m_nameQueue.begin());
+        }
+        return;
+    }
+    if (m_clock.nowMs() >= m_nameDeadline)
+    {
+        cmd(hci::kRemoteNameRequestCancel, m_namePeer.data(), 6);
+        m_namePending = false;
+        if (!m_nameQueue.empty())
+        {
+            m_nameQueue.erase(m_nameQueue.begin());
+        }
+    }
+}
+
+// The controller refuses a Create Connection (0x0c) while it is running an
+// inquiry. Cancel first and wait for the inquiry-complete event so one Connect
+// click does not burn all its page attempts on "command not allowed now".
+void BtStack::stopAsyncScan()
+{
+    if (!m_scanAsync)
+    {
+        return;
+    }
+    cmd(hci::kInquiryCancel);
+    // wait() pumps events; keep the devices the scan already found.
+    wait([this] { return m_inqDone; }, 2000, false);
+    m_scanAsync = false;
+    // Naming a device would seize the controller during the page; the name can
+    // be filled in by the next scan.
+    if (m_namePending)
+    {
+        cmd(hci::kRemoteNameRequestCancel, m_namePeer.data(), 6);
+        m_namePending = false;
+    }
+    m_nameQueue.clear();
+    logLine("scan: inquiry cancelled before connecting");
+}
+
 // Called from poll(): finishes a non-blocking inquiry when the controller says
 // it is done or the window closes, without ever blocking the audio thread.
 void BtStack::scanAsyncPoll()
@@ -318,11 +425,28 @@ void BtStack::scanAsyncPoll()
     }
     m_scanAsync = false;
     logLine("scan: %d device(s) found while the link is up", static_cast<int>(m_devices.size()));
+
+    // A device that did not put its name in the EIR answer still shows as a
+    // bare address. Queue a Remote Name Request for each, filled in by
+    // asyncNamePoll() over the next polls so the audio keeps flowing.
+    m_nameQueue.clear();
+    m_namePending = false;
+    for (const BtDevice& d : m_devices)
+    {
+        if (d.name.empty())
+        {
+            m_nameQueue.push_back(d.address);
+        }
+    }
 }
 
 int BtStack::scan(std::uint32_t timeoutMs)
 {
     m_devices.clear();
+    // A synchronous scan names its own devices; drop any async naming left
+    // over from a scan that ended while a link was up.
+    m_nameQueue.clear();
+    m_namePending = false;
     logLine("scan: %u s", timeoutMs / 1000);
     // On the console's chip the console's page scan runs at nearly full duty and
     // leaves an inquiry little radio time, so both scans are off for the scan.

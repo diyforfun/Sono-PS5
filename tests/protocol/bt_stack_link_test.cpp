@@ -218,10 +218,10 @@ TEST_F(Link, PagesThreeTimesWhenTheDeviceIsSilent)
     controller.remote.page = FakeController::Remote::Page::Silent;
     EXPECT_FALSE(stack.connectTo(remoteAddress()));
 
-    EXPECT_EQ(3, controller.countCommand(kCreateConn));
-    EXPECT_EQ(3, controller.countCommand(kCreateConnCancel));
+    EXPECT_EQ(4, controller.countCommand(kCreateConn));
+    EXPECT_EQ(4, controller.countCommand(kCreateConnCancel));
     EXPECT_TRUE(sink.has("connection: no answer (try 1)"));
-    EXPECT_TRUE(sink.has("connection: no answer (try 3)"));
+    EXPECT_TRUE(sink.has("connection: no answer (try 4)"));
     EXPECT_TRUE(sink.has("connect: no link after "));
     // the first try has DM1 only and no role switch, the second the usual
     std::vector<const SentCommand*> pages;
@@ -256,9 +256,43 @@ TEST_F(Link, ReportsAFailedPageWithAHint)
     controller.remote.page = FakeController::Remote::Page::Fail;
     controller.remote.failStatus = 0x04;
     EXPECT_FALSE(stack.connectTo(remoteAddress()));
+    // A page timeout is retried a few times before the click is declared a
+    // failure, because a resting speaker often misses the first page.
+    EXPECT_EQ(4, controller.countCommand(kCreateConn));
     EXPECT_TRUE(sink.has("connection failed: "));
     EXPECT_TRUE(sink.has("(the device may be off, out of range or connected to something else)"));
     EXPECT_FALSE(stack.linkUp());
+}
+
+TEST_F(Link, RetriesAPageTimeoutInsteadOfFailingTheClick)
+{
+    bondedAndStarted();
+    // The console's chip often reports a timeout on the first page while the
+    // device is simply between page scan windows. The next page connects.
+    controller.remote.timeoutsBeforeSuccess = 2;
+    controller.remote.failStatus = 0x04;
+    ASSERT_TRUE(stack.connectTo(remoteAddress())) << sink.all();
+    EXPECT_EQ(3, controller.countCommand(kCreateConn));
+    EXPECT_TRUE(stack.linkUp());
+    EXPECT_EQ(2, sink.count("connection: page timeout, the device did not answer (try "));
+}
+
+TEST_F(Link, CancelsARunningInquiryBeforePaging)
+{
+    bondedAndStarted();
+    controller.inquiryDevices.push_back({remoteAddress()});
+    controller.inquiryDurationMs = 5000;
+    ASSERT_TRUE(stack.scanAsyncStart(6000)) << sink.all();
+    EXPECT_TRUE(stack.scanAsyncActive());
+
+    // The user taps Connect while the scan is still collecting results. The
+    // controller would reject Create Connection with 0x0c until the inquiry
+    // stops; the stack must cancel it first.
+    ASSERT_TRUE(stack.connectTo(remoteAddress())) << sink.all();
+    EXPECT_FALSE(stack.scanAsyncActive());
+    EXPECT_TRUE(sink.has("scan: inquiry cancelled before connecting"));
+    EXPECT_EQ(1, controller.countCommand(kInquiryCancel));
+    EXPECT_TRUE(stack.linkUp());
 }
 
 TEST_F(Link, AnExistingLinkIsCleanedAndTriedAgain)
@@ -304,7 +338,7 @@ TEST_F(Link, TheConsolesChipKeepsItsScanOffForEveryPage)
     startInternal();
     EXPECT_FALSE(stack.connectTo(remoteAddress()));
 
-    EXPECT_EQ(3, controller.countCommand(kCreateConn));
+    EXPECT_EQ(4, controller.countCommand(kCreateConn));
     // the scan is turned off once, for the whole set of pages, and put back at the end
     std::vector<int> scans;
     for (const SentCommand& c : controller.commands)
