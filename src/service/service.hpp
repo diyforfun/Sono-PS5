@@ -159,7 +159,8 @@ class Service final
     void setState(State state, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
     Pending takePending();
     void publishDevices();
-    void addBondedDevices(std::vector<DeviceInfo>& devices, const std::map<std::string, DeviceInfo>& known);
+    void addBondedDevices(std::vector<DeviceInfo>& devices, const std::map<std::string, DeviceInfo>& known,
+                          const std::optional<BdAddr>& current);
     void announceVolume();
     // At start, before the web server: takes the saved settings.
     void loadSettings();

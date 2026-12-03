@@ -499,8 +499,10 @@ void Service::publishDevices()
     // RSSI nor class, so without this the page loses both the signal and the
     // headset/speaker icon as soon as a session starts.
     std::map<std::string, DeviceInfo> known;
+    std::optional<BdAddr> current;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        current = m_current;
         for (const DeviceInfo& old : m_devices)
         {
             if (old.rssi > -128 || old.cod != 0)
@@ -527,7 +529,7 @@ void Service::publishDevices()
         info.cod = found.classOfDevice;
         info.other = isJunkDevice(found.classOfDevice, found.name);
         info.bonded = m_radio.hasBond(found.address);
-        info.connected = m_current == found.address;
+        info.connected = current == found.address;
         const auto it = known.find(info.address);
         if (it != known.end())
         {
@@ -542,7 +544,7 @@ void Service::publishDevices()
         }
         devices.push_back(std::move(info));
     }
-    addBondedDevices(devices, known);
+    addBondedDevices(devices, known, current);
 
     std::lock_guard<std::mutex> lock(m_mutex);
     m_devices = std::move(devices);
@@ -550,7 +552,8 @@ void Service::publishDevices()
 
 // Names the unnamed entries from their bonds, and appends the bonded devices
 // that are not in the list yet.
-void Service::addBondedDevices(std::vector<DeviceInfo>& devices, const std::map<std::string, DeviceInfo>& known)
+void Service::addBondedDevices(std::vector<DeviceInfo>& devices, const std::map<std::string, DeviceInfo>& known,
+                               const std::optional<BdAddr>& current)
 {
     const std::vector<BondEntry> bonds = m_radio.bonds();
 
@@ -586,7 +589,7 @@ void Service::addBondedDevices(std::vector<DeviceInfo>& devices, const std::map<
         info.address = address;
         info.name = bond.name;
         info.bonded = true;
-        info.connected = m_current == bond.peer;
+        info.connected = current == bond.peer;
         info.cod = bond.classOfDevice;
         const auto it = known.find(address);
         if (it != known.end())
@@ -784,7 +787,10 @@ void Service::runSession(bool capturing, const BdAddr* address)
     if (address != nullptr)
     {
         m_radio.resetAudio();
-        m_current = *address;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_current = *address;
+        }
         setState(State::Connecting, "connecting to %s", addressText(*address).c_str());
         if (!m_radio.connectTo(*address))
         {
@@ -856,7 +862,10 @@ void Service::runSession(bool capturing, const BdAddr* address)
     {
         m_radio.forget(*address);
     }
-    m_current.reset();
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_current.reset();
+    }
     publishStream(0, 0, 0, 0);
     setState(State::Idle, "%s", failure != nullptr ? failure : "stream ended");
     publishDevices();
