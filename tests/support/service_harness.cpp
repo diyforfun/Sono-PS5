@@ -93,6 +93,7 @@ void ServiceHarness::setUpDefaultRadio()
     ON_CALL(radio, bonds()).WillByDefault(Return(std::vector<BondEntry>{}));
     ON_CALL(radio, hasBond(_)).WillByDefault(Return(false));
     ON_CALL(radio, foreignRequests()).WillByDefault(Return(0));
+    ON_CALL(radio, broken()).WillByDefault(Invoke([this] { return radioBroken.load(); }));
     ON_CALL(radio, linkUp()).WillByDefault(Invoke([this] { return m_incoming.exchange(false); }));
     ON_CALL(radio, connectTo(_)).WillByDefault(Invoke([this](const BdAddr&) { return connectWorks.load(); }));
     ON_CALL(radio, adoptIncoming()).WillByDefault(Return(true));

@@ -87,7 +87,8 @@ class ServiceHarness : public ::testing::Test
     std::atomic<bool> lastStreamCapturing{false};
     std::atomic<int> streamingForMs{0}; // how long stream() blocks at most (0 = until a stop)
     std::atomic<bool> connectWorks{true};
-    std::atomic<int> headsetVolume{-1}; // what the fake headset reports (raw, 0..127)
+    std::atomic<bool> radioBroken{false}; // toggled by tests while the service thread is running
+    std::atomic<int> headsetVolume{-1};   // what the fake headset reports (raw, 0..127)
 
   private:
     static int nextPortBase();

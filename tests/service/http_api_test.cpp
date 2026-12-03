@@ -580,10 +580,10 @@ class WithRadioOn : public HttpApi
 // of paging the speaker through a dead transport.
 TEST_F(WithRadioOn, AStaleHciTransportIsOpenedAgain)
 {
-    ON_CALL(radio, broken()).WillByDefault(Return(true));
+    radioBroken.store(true);
 
     EXPECT_TRUE(waitFor([&] { return radioOpens.load() >= 2 && radioCloses.load() >= 1; }, 4000));
-    ON_CALL(radio, broken()).WillByDefault(Return(false));
+    radioBroken.store(false);
     EXPECT_TRUE(waitFor([&] { return status().find("\"on\":true") != std::string::npos; }, 2000));
 }
 

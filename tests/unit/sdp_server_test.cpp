@@ -149,7 +149,7 @@ TEST(SdpServer, AttributeRequestReturnsTheRecordWithTheName)
     EXPECT_EQ(0x05, out[0]); // attribute response
     EXPECT_EQ(0x36, out[7]); // an attribute list sequence
     const std::string body(reinterpret_cast<char*>(out), static_cast<std::size_t>(n));
-    EXPECT_NE(std::string::npos, body.find("Sono"));                                // the service name
+    EXPECT_NE(std::string::npos, body.find("Sono"));                                 // the service name
     EXPECT_NE(std::string::npos, body.find(std::string("\x35\x03\x19\x11\x0a", 5))); // class: audio source
 }
 

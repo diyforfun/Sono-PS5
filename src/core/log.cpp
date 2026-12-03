@@ -28,7 +28,7 @@ void flushLog()
     }
 }
 
-#define SONO_FORMAT(method)                                                                                           \
+#define SONO_FORMAT(method)                                                                                            \
     ILogSink* sink = s_sink.load();                                                                                    \
     if (sink == nullptr)                                                                                               \
         return;                                                                                                        \
