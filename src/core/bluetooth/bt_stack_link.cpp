@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // paging, encryption and the connect / disconnect entry points
+#include <algorithm>
 #include <cstring>
 
 #include "core/bluetooth/bt_stack.hpp"
@@ -64,9 +65,13 @@ bool BtStack::pageAttempts(std::uint8_t* req)
         {
             return false;
         }
-        // the controller's page timeout is ~5 s, so a device that does not
-        // answer costs one timeout here, not four
-        const bool answered = wait([this] { return m_connDone; }, 12000);
+        // Wait for the controller's own page timeout, plus a little margin for
+        // the event to reach us. The console chip reports 15 s (a USB dongle
+        // often 5 s), so a fixed 12 s wait used to cancel a still-running page
+        // and start another one; the device saw several pages and the user saw
+        // "no answer" until one happened to land.
+        const std::uint32_t pageWaitMs = std::min<std::uint32_t>(m_pageTimeoutMs + 2000, 22000);
+        const bool answered = wait([this] { return m_connDone; }, pageWaitMs);
         if (answered)
         {
             // "command not allowed now" / "rejected, limited resources" / "busy":
@@ -318,6 +323,7 @@ void BtStack::resetLinkState()
     clearSecurity();
     m_disconnected = false;
     m_peerSearchedAvrcpTarget = false;
+    m_lastPeerCid = 0;
     m_reassembler.reset();
     resetCredits();
 }

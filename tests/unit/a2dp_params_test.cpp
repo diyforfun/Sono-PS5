@@ -51,6 +51,29 @@ TEST(A2dpParams, BitpoolIsClampedToTheDevicesRange)
     EXPECT_EQ(45u, c.bitpool); // the minimum is above 40
 }
 
+TEST(A2dpParams, ASmallMtuLowersTheBitpoolUntilEightFramesFit)
+{
+    A2dpConfig c;
+    // i7S-TWS: 48 kHz joint stereo, bitpool up to 39, L2CAP default 672.
+    // 91-byte frames fit only seven times (7 x 128 samples = 55 packets/s),
+    // which the console's shared HCI cannot write. 81-byte frames at bitpool
+    // 34 fit eight times, i.e. 47 packets/s.
+    ASSERT_TRUE(chooseA2dpParams(caps(0x11, 0x15, 2, 39), kQualityNormal, c, 672));
+    EXPECT_EQ(34u, c.bitpool);
+
+    // A genuinely tiny media channel must not turn the stream into hiss by
+    // dropping to the device's minimum of 2; SBC needs 2 x 8 subbands.
+    ASSERT_TRUE(chooseA2dpParams(caps(0x11, 0x15, 2, 39), kQualityNormal, c, 192));
+    EXPECT_EQ(16u, c.bitpool);
+}
+
+TEST(A2dpParams, ALargeMtuKeepsTheRequestedBitpool)
+{
+    A2dpConfig c;
+    ASSERT_TRUE(chooseA2dpParams(caps(0xff, 0xff, 2, 53), kQualityNormal, c, 1021));
+    EXPECT_EQ(40u, c.bitpool); // NDZ-03-GA: 93-byte frames, eight per packet
+}
+
 TEST(A2dpParams, HighQualityAsksForBitpool53WithinTheDevicesRange)
 {
     A2dpConfig c;
@@ -62,6 +85,25 @@ TEST(A2dpParams, HighQualityAsksForBitpool53WithinTheDevicesRange)
     EXPECT_EQ(39u, c.bitpool);
     ASSERT_TRUE(chooseA2dpParams(caps(0xff, 0xff, 54, 64), kQualityHigh, c));
     EXPECT_EQ(54u, c.bitpool); // the minimum is above 53
+}
+
+TEST(A2dpParams, HighOnTheSharedChipIsCappedBelowTheFullBitpool)
+{
+    A2dpConfig c;
+    // The console's chip has only 2-5 ACL buffers; bitpool 53 drops half the
+    // packets there, so High is held at 46, still inside the device's range.
+    ASSERT_TRUE(chooseA2dpParams(caps(0xff, 0xff, 2, 53), kQualityHighShared, c));
+    EXPECT_EQ(46u, c.bitpool);
+    ASSERT_TRUE(chooseA2dpParams(caps(0xff, 0xff, 2, 64), kQualityHighShared, c));
+    EXPECT_EQ(46u, c.bitpool);
+    // A sink that cannot do 46 is clamped to its own maximum.
+    ASSERT_TRUE(chooseA2dpParams(caps(0x3f, 0xf7, 2, 39), kQualityHighShared, c));
+    EXPECT_EQ(39u, c.bitpool);
+    ASSERT_TRUE(chooseA2dpParams(caps(0xff, 0xff, 45, 60), kQualityHighShared, c));
+    EXPECT_EQ(46u, c.bitpool);
+    // The USB adapter is unaffected: High still asks for 53.
+    ASSERT_TRUE(chooseA2dpParams(caps(0xff, 0xff, 2, 64), kQualityHigh, c));
+    EXPECT_EQ(53u, c.bitpool);
 }
 
 TEST(A2dpParams, NormalQualityKeepsBitpool40)

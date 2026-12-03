@@ -149,6 +149,46 @@ TEST_F(Session, HighQualityConfiguresBitpool53)
     EXPECT_EQ(53, speaker.configuration[speaker.configuration.size() - 2]); // and the minimum
 }
 
+TEST_F(SessionOnTheConsolesChip, HighQualityIsHeldBackOnTheSharedChip)
+{
+    speaker.mtu = 1021; // a speaker with room for eight 119-byte frames
+    session.setQuality(kQualityHigh);
+    ASSERT_TRUE(session.start(true)) << sink.all();
+
+    // The console's chip has too few ACL buffers for the 119-byte frames of
+    // bitpool 53; asking for it broke the stream on both i7S-TWS and AURA 3.
+    EXPECT_EQ(46u, session.config().bitpool);
+    EXPECT_TRUE(sink.has("avdtp: streaming SBC 48000 Hz, bitpool 46"));
+    EXPECT_TRUE(speaker.configuration.size() >= 12u);
+    EXPECT_EQ(46, speaker.configuration[speaker.configuration.size() - 1]);
+}
+
+TEST_F(SessionOnTheConsolesChip, ASmallMtuGetsACompactBitpoolSoEightFramesFit)
+{
+    session.setQuality(kQualityHigh);
+    ASSERT_TRUE(session.start(true)) << sink.all();
+
+    // i7S-TWS negotiates the 672-byte L2CAP default. At bitpool 46 a frame is
+    // 105 bytes and only six fit; the stream would need 75 packets/s.
+    EXPECT_EQ(34u, session.config().bitpool);
+    EXPECT_TRUE(sink.has("avdtp: media mtu 672, using SBC bitpool 34"));
+}
+
+TEST_F(SessionOnTheConsolesChip, ASmallSignalingMtuDoesNotRuinTheBitpool)
+{
+    // i7S-TWS reports 192 on the signaling channel but uses the 672-byte
+    // default on the media channel. Sizing the frames by 192 used to pick
+    // bitpool 4, which streams cleanly but sounds like hiss.
+    speaker.signalingMtu = 192;
+    session.setQuality(kQualityHigh);
+    ASSERT_TRUE(session.start(true)) << sink.all();
+
+    ASSERT_EQ(192u, session.signaling().theirMtu);
+    EXPECT_EQ(672u, session.media().theirMtu);
+    EXPECT_EQ(34u, session.config().bitpool);
+    EXPECT_TRUE(sink.has("avdtp: media mtu 672, using SBC bitpool 34"));
+}
+
 TEST_F(Session, AGetAllCapabilitiesFromTheSpeakerIsAccepted)
 {
     // the Redmi Buds ask for this (AVDTP 1.3) and wait when it is refused
@@ -183,6 +223,26 @@ TEST_F(Session, AnAdapterDoesNotAskAgainWhenAnAnswerIsLost)
     EXPECT_TRUE(sink.has("avdtp: configuration unanswered"));
     EXPECT_EQ(1, std::count(speaker.signals.begin(), speaker.signals.end(), 3));
     EXPECT_GE(clock.nowMs() - t0, 8000u); // waited the full 8 s
+}
+
+TEST_F(SessionOnTheConsolesChip, AHeadsetBusyWithSdpStillAnswersInTime)
+{
+    // i7S-TWS runs its own SDP for 3-4 s and answers AVDTP late; four seconds
+    // used to read as unanswered and drop an otherwise good link.
+    speaker.answerDelayMs = 6000;
+    ASSERT_TRUE(session.start(true)) << sink.all();
+    EXPECT_TRUE(speaker.started);
+    EXPECT_FALSE(sink.has("avdtp: signal 0x01 unanswered"));
+}
+
+TEST_F(SessionOnTheConsolesChip, ALostMediaConnectionResponseDoesNotDropTheLink)
+{
+    // The console chip can take the response for the channel we asked for;
+    // the speaker's configure request is enough to know it is up.
+    speaker.loseMediaConnResponse = true;
+    ASSERT_TRUE(session.start(true)) << sink.all();
+    EXPECT_FALSE(sink.has("l2cap: media connection timed out"));
+    EXPECT_TRUE(session.media().up);
 }
 
 TEST_F(SessionOnTheConsolesChip, ASpeakerThatStartsWhileWeAskIsFollowed)

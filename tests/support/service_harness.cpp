@@ -241,15 +241,22 @@ std::string ServiceHarness::stateName()
 
 bool ServiceHarness::waitFor(const std::function<bool()>& condition, int timeoutMs)
 {
-    for (int waited = 0; waited < timeoutMs; waited += 25)
+    // Measure real time: a condition that talks to the network may block for
+    // longer than the polling step, and counting steps made short waits last
+    // for minutes when the server was slow.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    for (;;)
     {
         if (condition())
         {
             return true;
         }
+        if (std::chrono::steady_clock::now() >= deadline)
+        {
+            return false;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
     }
-    return condition();
 }
 
 bool ServiceHarness::waitForState(const char* state, int timeoutMs)

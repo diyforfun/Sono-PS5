@@ -72,6 +72,10 @@ class FakeController final : public IHciTransport
         return take(m_acl, out, max);
     }
     bool sendAcl(const std::uint8_t* packet, std::uint32_t length) override;
+    bool aclOutBusy() const override
+    {
+        return aclOutBusyFlag;
+    }
     int detectRoles(std::uint32_t) override
     {
         return detectResult;
@@ -94,7 +98,8 @@ class FakeController final : public IHciTransport
     std::uint16_t manufacturer = 0x000a; // CSR
     bool bredr = true;
     bool openOk = true;
-    bool aclSendOk = true; // sendAcl() fails when off
+    bool aclSendOk = true;       // sendAcl() fails when off
+    bool aclOutBusyFlag = false; // simulates the previous USB write still in flight
     int detectResult = 1;
     std::vector<std::uint16_t> silentOpcodes;  // commands that get no answer
     std::vector<std::uint16_t> failingOpcodes; // commands answered with status 0x01
@@ -122,8 +127,9 @@ class FakeController final : public IHciTransport
     int encryptionSilentTries = 0; // accepted encryption requests that leave the link clear
     std::vector<InquiryDevice> inquiryDevices;
     std::uint32_t inquiryDurationMs = 3000;
-    std::uint8_t scanSetting = 2; // what Read Scan Enable answers
-    int inquiryBusyTries = 0;     // the first Inquiry commands answer 0x0c (the console is using the controller)
+    std::uint8_t scanSetting = 2;            // what Read Scan Enable answers
+    std::uint16_t pageTimeoutSlots = 0x2000; // what Read Page Timeout answers (5120 ms)
+    int inquiryBusyTries = 0; // the first Inquiry commands answer 0x0c (the console is using the controller)
     // names for Remote Name Request, by address; unknown addresses fail
     std::map<BdAddr, std::string> remoteNames;
     std::uint32_t nameRequestDelayMs = 100;

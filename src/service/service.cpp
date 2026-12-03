@@ -29,6 +29,13 @@ constexpr std::size_t kMaxListed = 32;
 // seconds; a failed page takes up to eight seconds by itself, so three
 // seconds of gap keeps the retry useful without hammering the controller.
 constexpr int kReconnectSeconds = 3;
+// On the console's shared chip an AVDTP answer can go to the console instead
+// of us: Discover or Set Configuration then times out on a perfectly good
+// link. The device answers on the next fresh link, so retry the audio setup
+// with a new page before giving the failure back to the user. Three attempts
+// bound the wait at roughly a minute; a device that is really off still
+// fails in connectTo() on the first attempt.
+constexpr int kAudioSetupAttempts = 3;
 
 bool validNode(std::string_view node)
 {
@@ -285,9 +292,12 @@ Service::PostResult Service::setAutostart(std::string_view on)
         {
             return PostResult::RadioOff;
         }
-        if (m_adapterNode.empty() || m_adapterVid == 0)
+        // An adapter with no VID/PID cannot be found again after a restart.
+        // The console's own chip has no node and is always there: save the
+        // zero VID/PID as the marker for "start it at boot".
+        if (!m_adapterNode.empty() && m_adapterVid == 0)
         {
-            return PostResult::NotAllowed; // the console's own chip is started by hand
+            return PostResult::NotAllowed;
         }
         m_saved.vid = m_adapterVid;
         m_saved.pid = m_adapterPid;
@@ -809,13 +819,45 @@ void Service::runSession(bool capturing, const BdAddr* address)
     }
     const double linkSeconds = secondsSince(begun);
 
-    if (failure == nullptr)
+    if (failure == nullptr && address == nullptr)
     {
         setState(State::Connecting, "setting up audio");
-        if (!m_radio.startAudio(address != nullptr))
+        if (!m_radio.startAudio(false))
         {
             failure = "audio setup failed; press Connect again";
             m_radio.stopAudio();
+        }
+    }
+    if (failure == nullptr && address != nullptr)
+    {
+        for (int attempt = 1; attempt <= kAudioSetupAttempts; attempt++)
+        {
+            if (attempt == 1)
+            {
+                setState(State::Connecting, "setting up audio");
+            }
+            else
+            {
+                setState(State::Connecting, "setting up audio (try %d)", attempt);
+            }
+            if (m_radio.startAudio(true))
+            {
+                break;
+            }
+            m_radio.stopAudio();
+            if (attempt == kAudioSetupAttempts)
+            {
+                failure = "audio setup failed; press Connect again";
+                break;
+            }
+            logLine("connect: audio setup failed, paging again (try %d)", attempt + 1);
+            m_radio.disconnect();
+            m_radio.resetAudio();
+            if (!m_radio.connectTo(*address))
+            {
+                failure = "could not connect; press Connect again";
+                break;
+            }
         }
     }
     if (failure == nullptr)
@@ -1157,6 +1199,25 @@ bool Service::autostartRadio()
         // nothing wanted, or the user/radio thread already opened it
         m_autostartPending = false;
         return true;
+    }
+    // A zero VID/PID is the console's own chip, which has no USB node to
+    // enumerate. It is part of the machine, so there is nothing to wait for:
+    // try to open it now and keep retrying briefly if the system still holds it.
+    if (saved.vid == 0 && saved.pid == 0)
+    {
+        logLine("radio: starting the console's own Bluetooth at boot");
+        if (openRadio(""))
+        {
+            m_autostartPending = false;
+            publishDevices();
+            return true;
+        }
+        if (!m_autostartNotified)
+        {
+            m_autostartNotified = true;
+            notify("Sono: the console's Bluetooth is busy; trying again");
+        }
+        return false;
     }
     for (const UsbDevice& adapter : m_usb.adapters())
     {

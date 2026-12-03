@@ -74,6 +74,7 @@ class A2dpSession
     bool driveSetup(); // we configure it
     bool findSbcSink(std::uint32_t& caps);
     bool sendStart(std::uint8_t seidByte);
+    int effectiveQuality() const; // caps High on the shared chip at a lighter bitpool
 
     BtStack& m_bt;
     IClock& m_clock;

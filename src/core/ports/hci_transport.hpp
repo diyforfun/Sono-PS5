@@ -41,6 +41,22 @@ class IHciTransport
         return false;
     }
 
+    // How many times an ACL write had to wait for the previous USB transfer
+    // to complete. High numbers mean the controller's ACL-out pipe, not the
+    // HCI credit accounting, is holding the stream back.
+    virtual long aclOutWaits() const
+    {
+        return 0;
+    }
+
+    // True while the single ACL-out transfer is still in flight. The sender
+    // must hand control back to poll() so it can reap that completion; waiting
+    // inside sendAcl() stalls the whole event loop on a shared controller.
+    virtual bool aclOutBusy() const
+    {
+        return false;
+    }
+
     // Let the transport work for at most `timeoutMs`; true when a packet is
     // waiting. This is where time passes.
     virtual bool pump(std::uint32_t timeoutMs) = 0;

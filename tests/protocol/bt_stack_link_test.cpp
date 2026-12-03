@@ -277,6 +277,22 @@ TEST_F(Link, RetriesAPageTimeoutInsteadOfFailingTheClick)
     EXPECT_EQ(2, sink.count("connection: page timeout, the device did not answer (try "));
 }
 
+// The console chip reports a 15 s page timeout, while a USB dongle reports
+// ~5 s. Waiting a fixed 12 s cancelled the page while it was still running:
+// the speaker saw several pages and the user kept getting "no answer".
+TEST_F(Link, WaitsForTheControllersRealPageTimeoutBeforeRetrying)
+{
+    controller.pageTimeoutSlots = 0x6000; // 15360 ms, like the console chip
+    bondedAndStarted();
+    controller.remote.pageDelayMs = 14000; // answers before that timeout
+    const auto t0 = clock.nowMs();
+
+    ASSERT_TRUE(stack.connectTo(remoteAddress())) << sink.all();
+    EXPECT_EQ(1, controller.countCommand(kCreateConn));
+    EXPECT_GE(clock.nowMs() - t0, 14000u);
+    EXPECT_FALSE(sink.has("connection: no answer"));
+}
+
 TEST_F(Link, CancelsARunningInquiryBeforePaging)
 {
     bondedAndStarted();

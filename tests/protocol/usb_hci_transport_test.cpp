@@ -15,6 +15,7 @@ namespace
 constexpr const char* kConsoleNode = "ugen0.2";
 constexpr int kFirstAcl = 48;
 constexpr int kAclOut = 64;
+constexpr int kAclOutCount = 4;
 
 class UsbTransport : public ::testing::Test
 {
@@ -78,15 +79,17 @@ TEST_F(UsbTransport, OpensTheTransferTableWithTheEndpointsOfTheLayout)
     EXPECT_EQ("ugen1.2", device.node);
     EXPECT_EQ(kUsbTransfers, device.transferCount);
     EXPECT_EQ(kAclOut, device.forceShortIndex);
-    ASSERT_EQ(1u + 48u + 16u, device.openedTransfers.size());
+    EXPECT_EQ(kAclOutCount, device.forceShortCount);
+    ASSERT_EQ(4u + 48u + 16u, device.openedTransfers.size());
     EXPECT_EQ(kAclOut, device.openedTransfers[0].index); // bulk out first
+    EXPECT_EQ(kAclOut + 3, device.openedTransfers[3].index);
     EXPECT_EQ(0x02, device.openedTransfers[0].endpoint);
-    EXPECT_EQ(0, device.openedTransfers[1].index);
-    EXPECT_EQ(0x81, device.openedTransfers[1].endpoint);
-    EXPECT_EQ(static_cast<std::uint32_t>(kUsbTransferBytes), device.openedTransfers[1].length);
-    EXPECT_EQ(47, device.openedTransfers[48].index);
-    EXPECT_EQ(kFirstAcl, device.openedTransfers[49].index);
-    EXPECT_EQ(0x82, device.openedTransfers[49].endpoint);
+    EXPECT_EQ(0, device.openedTransfers[4].index);
+    EXPECT_EQ(0x81, device.openedTransfers[4].endpoint);
+    EXPECT_EQ(static_cast<std::uint32_t>(kUsbTransferBytes), device.openedTransfers[4].length);
+    EXPECT_EQ(47, device.openedTransfers[51].index);
+    EXPECT_EQ(kFirstAcl, device.openedTransfers[52].index);
+    EXPECT_EQ(0x82, device.openedTransfers[52].endpoint);
     EXPECT_TRUE(sink.has("hci: controller open alongside the system, 48 event and 16 ACL reads"));
     EXPECT_TRUE(device.starts.empty()); // nothing runs until the first pump
 }
@@ -102,8 +105,8 @@ TEST_F(UsbTransport, AnInterruptEventPipeIsReadWithASmallerBuffer)
 {
     transport.select("ugen1.2", HciLayout{0, 0x82, 0x81, 0x01});
     ASSERT_TRUE(transport.open());
-    EXPECT_EQ(0x104u, device.openedTransfers[1].length); // the events
-    EXPECT_EQ(static_cast<std::uint32_t>(kUsbTransferBytes), device.openedTransfers[49].length);
+    EXPECT_EQ(0x104u, device.openedTransfers[4].length); // the events
+    EXPECT_EQ(static_cast<std::uint32_t>(kUsbTransferBytes), device.openedTransfers[52].length);
 }
 
 TEST_F(UsbTransport, ADeviceThatCannotBeOpenedFailsWithoutLeavingAnythingOpen)
@@ -313,15 +316,50 @@ TEST_F(UsbTransport, AnAclPacketIsCopiedToTheOutTransferAndStarted)
     EXPECT_EQ(packet.size(), device.starts[0].second);
 }
 
-TEST_F(UsbTransport, ASecondAclPacketWaitsUntilTheFirstHasGone)
+TEST_F(UsbTransport, SeveralAclPacketsGoOutBeforeTheFirstOneCompletes)
+{
+    openStandard();
+    const UsbBytes packet = aclPacket(0x0042, 10);
+
+    for (int i = 0; i < kAclOutCount; i++)
+    {
+        ASSERT_TRUE(transport.sendAcl(packet.data(), static_cast<std::uint32_t>(packet.size()))) << i;
+        EXPECT_EQ(i == kAclOutCount - 1, transport.aclOutBusy()) << i;
+    }
+    ASSERT_EQ(static_cast<std::size_t>(kAclOutCount), device.starts.size());
+    EXPECT_EQ(kAclOut + 3, device.starts.back().first);
+}
+
+TEST_F(UsbTransport, ACompletedWriteFreesItsSlotForTheNextPacket)
 {
     openStandard();
     const UsbBytes first = aclPacket(0x0042, 10);
     const UsbBytes second = aclPacket(0x0042, 12);
 
-    ASSERT_TRUE(transport.sendAcl(first.data(), static_cast<std::uint32_t>(first.size())));
-    int waits = 0;
+    for (int i = 0; i < kAclOutCount; i++)
+    {
+        ASSERT_TRUE(transport.sendAcl(first.data(), static_cast<std::uint32_t>(first.size())));
+    }
+    EXPECT_TRUE(transport.aclOutBusy());
+    ASSERT_TRUE(device.deliver(kAclOut + 2, {}));
+    transport.pump(0);
+    EXPECT_FALSE(transport.aclOutBusy());
+    ASSERT_TRUE(transport.sendAcl(second.data(), static_cast<std::uint32_t>(second.size())));
+    EXPECT_EQ(kAclOut + 2, device.starts.back().first);
+    EXPECT_EQ(second, device.sentBuffer(kAclOut + 2));
+}
 
+TEST_F(UsbTransport, AWriteWaitsWhenEverySlotIsBusyAndOneCompletes)
+{
+    openStandard();
+    const UsbBytes first = aclPacket(0x0042, 10);
+    const UsbBytes second = aclPacket(0x0042, 12);
+
+    for (int i = 0; i < kAclOutCount; i++)
+    {
+        ASSERT_TRUE(transport.sendAcl(first.data(), static_cast<std::uint32_t>(first.size())));
+    }
+    int waits = 0;
     device.onWait = [&] {
         if (++waits == 4)
         {
@@ -330,16 +368,20 @@ TEST_F(UsbTransport, ASecondAclPacketWaitsUntilTheFirstHasGone)
     };
     EXPECT_TRUE(transport.sendAcl(second.data(), static_cast<std::uint32_t>(second.size())));
     EXPECT_EQ(4, waits);
+    EXPECT_EQ(kAclOut, device.starts.back().first);
     EXPECT_EQ(second, device.sentBuffer(kAclOut));
 }
 
-TEST_F(UsbTransport, AnAclPacketThatNeverLeavesFailsAfterOneSecond)
+TEST_F(UsbTransport, WritesThatNeverLeaveFailAfterOneSecond)
 {
     openStandard();
     const UsbBytes packet = aclPacket(0x0042, 10);
     const auto begun = clock.nowMs();
 
-    ASSERT_TRUE(transport.sendAcl(packet.data(), static_cast<std::uint32_t>(packet.size())));
+    for (int i = 0; i < kAclOutCount; i++)
+    {
+        ASSERT_TRUE(transport.sendAcl(packet.data(), static_cast<std::uint32_t>(packet.size())));
+    }
     EXPECT_FALSE(transport.sendAcl(packet.data(), static_cast<std::uint32_t>(packet.size())));
     EXPECT_GE(clock.nowMs() - begun, 1000u);
     EXPECT_TRUE(sink.has("hci: ACL out still busy after 1 s"));
@@ -376,7 +418,7 @@ TEST_F(UsbTransport, ClosingStopsTheRunningTransfersAndTakesTheTableDown)
     transport.pump(0);                 // and started again here
 
     transport.close();
-    EXPECT_EQ(64u, device.stops.size()); // all 48 + 16 reads were running
+    EXPECT_EQ(64u, device.stops.size()); // all 48 + 16 reads were running (writes finished and reused)
     EXPECT_TRUE(device.closed);
     EXPECT_TRUE(sink.has("hci (close):"));
 }

@@ -87,6 +87,12 @@ class StreamRun
     std::int64_t m_filled = 0, m_sentSamples = 0, m_trimmed = 0;
     std::uint32_t m_seq = 1;
     int m_packets = 0, m_records = 0, m_restarts = 0;
+
+    // Why the send loop did not put a packet on the wire. These counters
+    // distinguish a controller that is busy from a fifo that is short of
+    // samples or the clock pacing holding us back.
+    long m_loops = 0, m_blockFifo = 0, m_blockFlow = 0, m_blockClock = 0;
+    std::uint64_t m_pollTotal = 0;
 };
 
 // The encoder, and how many SBC frames go into one packet: what the device's
@@ -196,8 +202,14 @@ void StreamRun::drainCapture()
 // so that the next packet is not late. False when the stream cannot go on.
 bool StreamRun::sendPackets(std::uint32_t& pollMs)
 {
-    if (m_fifo.size() < m_framesTarget || !m_bt.canSend())
+    if (m_fifo.size() < m_framesTarget)
     {
+        m_blockFifo++;
+        return true;
+    }
+    if (!m_bt.canSend())
+    {
+        m_blockFlow++;
         return true;
     }
     do
@@ -208,6 +220,7 @@ bool StreamRun::sendPackets(std::uint32_t& pollMs)
                 m_sentSamples * 1000 / static_cast<long>(m_sc.rate) &&
             queueMs() < 80)
         {
+            m_blockClock++;
             break; // more than 25 ms ahead of the clock, and not short of data: wait
         }
 
@@ -269,12 +282,16 @@ void StreamRun::publishNumbers()
 
 void StreamRun::logStatus()
 {
-    logLine("stream: %d packets, %d capture records, queue %d ms, trimmed %ld, overruns %ld, "
-            "restarts %d, %s, credits %d, completions assumed %ld, reports missing %ld, "
-            "other links %ld",
-            m_packets, m_records, queueMs(), static_cast<long>(m_trimmed), m_audio.overruns(), m_restarts,
-            m_capturing ? "capturing" : "waiting for audio", m_bt.credits(), m_bt.completionsAssumed(),
-            m_bt.reportsMissing(), m_bt.otherTraffic());
+    // Two short lines: the ring buffer keeps only 200 bytes of each line, so
+    // the timing counters must lead, not trail behind a long description.
+    logLine("stream: %d pkts, %d recs, q %d ms, trim %ld, ovr %ld, loops %ld, poll %ld ms, acl waits %ld", m_packets,
+            m_records, queueMs(), static_cast<long>(m_trimmed), m_audio.overruns(), m_loops,
+            static_cast<long>(m_pollTotal), m_bt.aclOutWaits());
+    logLine("stream: credits %d, assumed %ld, missing %ld, other %ld, wait fifo %ld flow %ld clock %ld, gate cr %ld fl "
+            "%ld usb %ld, %s",
+            m_bt.credits(), m_bt.completionsAssumed(), m_bt.reportsMissing(), m_bt.otherTraffic(), m_blockFifo,
+            m_blockFlow, m_blockClock, m_bt.flowCreditBlocks(), m_bt.flowFlightBlocks(), m_bt.flowUsbBlocks(),
+            m_capturing ? "capturing" : "waiting for audio");
 }
 
 bool StreamRun::run()
@@ -296,6 +313,7 @@ bool StreamRun::run()
 
     while (!m_bt.linkLost() && !m_media.closed && !m_session.stopRequested())
     {
+        m_loops++;
         if (m_capturing)
         {
             drainCapture();
@@ -324,7 +342,9 @@ bool StreamRun::run()
             m_lastStats = m_clock.nowMs();
             logStatus(); // every 10 s
         }
+        const std::uint64_t pollStart = m_clock.nowMs();
         m_bt.poll(pollMs);
+        m_pollTotal += m_clock.nowMs() - pollStart;
     }
 
     logLine("stream: ended after %ld s, %d packets, %d capture records, trimmed %ld",

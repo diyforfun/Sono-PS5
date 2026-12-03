@@ -181,7 +181,8 @@ void FakeController::respond(std::uint16_t opcode, const Bytes& p)
         break;
     }
     case kReadPageTimeout:
-        complete(opcode, {0, 0x00, 0x20});
+        complete(opcode, {0, static_cast<std::uint8_t>(pageTimeoutSlots & 0xff),
+                          static_cast<std::uint8_t>(pageTimeoutSlots >> 8)});
         break;
     case kReadScanEnable:
         complete(opcode, {0, scanSetting});

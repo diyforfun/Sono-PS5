@@ -4,12 +4,18 @@
 //
 //   transfers 0..47   async event reads
 //   transfers 48..63  async ACL reads
-//   transfer  64      ACL out
+//   transfers 64..67  ACL out, pipelined
 //
 // HCI commands go out as control requests. Completed reads are split into
 // individual HCI packets and land in two queues. The traffic of the system's
 // own stack on the console's chip arrives here too and is left to the layer
 // above to ignore.
+//
+// A single bulk-out transfer on the console's chip took ~30 ms to complete:
+// a 7-frame SBC packet is 18 ms of audio, so the stream could only manage
+// ~30 packets/s where the device needs ~55. Several writes in flight let the
+// USB bus overlap those completions; the controller's seven ACL buffers and
+// the flow control above still bound how much can be outstanding.
 #pragma once
 
 #include <cstdint>
@@ -46,13 +52,30 @@ class UsbHciTransport final : public IHciTransport
     int nextEvent(std::uint8_t* out, int max) override;
     int nextAcl(std::uint8_t* out, int max) override;
     bool sendAcl(const std::uint8_t* packet, std::uint32_t length) override;
+    long aclOutWaits() const override
+    {
+        return m_aclWaits;
+    }
+    // True only when every bulk-out transfer is still in flight. One free
+    // slot is enough to hand another ACL packet to the USB bus.
+    bool aclOutBusy() const override
+    {
+        for (int i = kAclOutFirst; i < kAclOutFirst + m_aclWrites; i++)
+        {
+            if (!m_pending[i])
+            {
+                return false;
+            }
+        }
+        return m_aclWrites != 0;
+    }
     int detectRoles(std::uint32_t timeoutMs) override;
     std::string describe(const char* why) override;
 
   private:
     static constexpr int kEventFirst = 0, kEventLast = 47; // inclusive
     static constexpr int kAclFirst = 48, kAclLast = 63;
-    static constexpr int kAclOut = 64;
+    static constexpr int kAclOutFirst = 64, kAclOutCount = 4;
     static constexpr int kEventBuf = 0x104;
 
     std::uint32_t reap();
@@ -78,10 +101,12 @@ class UsbHciTransport final : public IHciTransport
     // counters for describe()
     unsigned m_dgComplete = 0, m_dgData = 0, m_dgEmpty = 0, m_dgError = 0, m_dgStartError = 0;
     unsigned m_dgCommands = 0, m_dgEventData = 0, m_dgAclData = 0;
+    long m_aclWaits = 0;
 
     bool m_pending[kUsbTransfers] = {}; // started and not yet complete
     int m_eventReads = 0;
     int m_aclReads = 0;
+    int m_aclWrites = 0;
     HciPacketQueue m_events;
     HciPacketQueue m_acl;
 };

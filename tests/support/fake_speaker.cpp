@@ -55,7 +55,7 @@ void FakeSpeaker::accept(std::uint8_t label, std::uint8_t signal, const Bytes& p
     }
     if (!silentAvdtp)
     {
-        avdtp(r);
+        avdtp(r, answerDelayMs);
     }
 }
 
@@ -165,11 +165,14 @@ void FakeSpeaker::onSignaling(const Bytes& c)
         append(r, u16(mine));
         append(r, u16(scid));
         append(r, {0, 0, 0, 0});
-        l2capSig(r);
+        if (!(loseMediaConnResponse && m_channelsAccepted > 1))
+        {
+            l2capSig(r);
+        }
         Bytes q = {0x04, 0x72, 8, 0};
         append(q, u16(scid));
         append(q, {0, 0, 1, 2});
-        append(q, u16(mtu));
+        append(q, u16(m_channelsAccepted == 1 && signalingMtu != 0 ? signalingMtu : mtu));
         l2capSig(q);
         break;
     }
@@ -180,7 +183,7 @@ void FakeSpeaker::onSignaling(const Bytes& c)
         Bytes q = {0x04, 0x73, 8, 0}; // now its own configure request
         append(q, u16(theirs));
         append(q, {0, 0, 1, 2});
-        append(q, u16(mtu));
+        append(q, u16(scid == sigCid && signalingMtu != 0 ? signalingMtu : mtu));
         l2capSig(q);
         break;
     }

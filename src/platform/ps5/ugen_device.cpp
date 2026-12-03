@@ -25,7 +25,7 @@ UgenDevice::~UgenDevice()
     close();
 }
 
-bool UgenDevice::open(const char* node, int transfers, int forceShort)
+bool UgenDevice::open(const char* node, int transfers, int forceShortFirst, int forceShortCount)
 {
     usb_fs_init init;
     char path[48];
@@ -49,7 +49,10 @@ bool UgenDevice::open(const char* node, int transfers, int forceShort)
         m_eps[i].nFrames = 1;
         m_eps[i].flags = USB_FS_FLAG_SINGLE_SHORT_OK;
     }
-    m_eps[forceShort].flags = USB_FS_FLAG_FORCE_SHORT;
+    for (int i = 0; i < forceShortCount; i++)
+    {
+        m_eps[forceShortFirst + i].flags = USB_FS_FLAG_FORCE_SHORT;
+    }
 
     std::memset(&init, 0, sizeof init);
     init.pEndpoints = m_eps;

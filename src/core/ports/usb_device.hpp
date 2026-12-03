@@ -13,7 +13,7 @@
 namespace sono
 {
 
-constexpr int kUsbTransfers = 65;        // the size of the transfer table
+constexpr int kUsbTransfers = 68;        // the size of the transfer table
 constexpr int kUsbTransferBytes = 0x44c; // the buffer of every transfer
 
 struct UsbTransferResult
@@ -29,10 +29,10 @@ class IUsbDevice
     virtual ~IUsbDevice() = default;
 
     // Opens the device node (a name under /dev) and sets up a table of
-    // `transfers` transfers. The transfer with index `forceShort` is written
-    // with the short-packet flag (the one for bulk out). False, with the
-    // reason in the log, when the node cannot be opened or set up.
-    virtual bool open(const char* node, int transfers, int forceShort) = 0;
+    // `transfers` transfers. Transfers `forceShortFirst`..`forceShortLast`
+    // are written with the short-packet flag (the bulk-out writes). False,
+    // with the reason in the log, when the node cannot be opened or set up.
+    virtual bool open(const char* node, int transfers, int forceShortFirst, int forceShortCount) = 0;
     // Takes the table down and closes the node. The transfers still running
     // must have been stopped first.
     virtual void close() = 0;

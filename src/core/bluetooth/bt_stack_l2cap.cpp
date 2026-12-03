@@ -238,6 +238,10 @@ void BtStack::onChannelRequest(std::uint8_t id, const std::uint8_t* d)
 {
     const std::uint16_t psm = getLe16(d);
     const std::uint16_t scid = getLe16(d + 2);
+    if (scid > m_lastPeerCid)
+    {
+        m_lastPeerCid = scid;
+    }
     std::uint16_t our;
     bool sdpIn = false;
     Inbound* bound = nullptr;
@@ -306,6 +310,18 @@ void BtStack::onConfigureRequest(std::uint8_t id, const std::uint8_t* d, std::ui
     if (ch == nullptr)
     {
         return;
+    }
+    // The console can swallow the connection response for a channel we asked
+    // for. A configure request from the device proves it took the channel, so
+    // accept it here rather than waiting the full ten seconds and hanging up.
+    if (!ch->connDone)
+    {
+        ch->connDone = true;
+        ch->result = 0;
+        if (ch->theirCid == 0 && m_lastPeerCid != 0)
+        {
+            ch->theirCid = static_cast<std::uint16_t>(m_lastPeerCid + 1);
+        }
     }
     // pick up the MTU option (type 1, len 2)
     if (clen > 5)

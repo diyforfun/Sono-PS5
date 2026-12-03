@@ -80,16 +80,17 @@ bool UsbHciTransport::open()
     m_dgComplete = m_dgData = m_dgEmpty = m_dgError = m_dgStartError = 0;
     m_dgCommands = m_dgEventData = m_dgAclData = 0;
 
-    if (!m_device.open(m_node.c_str(), kUsbTransfers, kAclOut))
+    if (!m_device.open(m_node.c_str(), kUsbTransfers, kAclOutFirst, kAclOutCount))
     {
         return false;
     }
     m_open = true;
 
-    // ACL out endpoint
-    if (!openTransfer(kAclOut, m_layout.aclOut, kUsbTransferBytes))
+    // ACL out: several writes on the same bulk endpoint, so one slow
+    // completion does not hold up the next packet.
+    m_aclWrites = openTransfers(kAclOutFirst, kAclOutFirst + kAclOutCount - 1, m_layout.aclOut, kUsbTransferBytes);
+    if (m_aclWrites == 0)
     {
-        logLine("hci: USB_FS_OPEN %#x (transfer %d) errno=%d", m_layout.aclOut, kAclOut, m_device.lastError());
         closeDevice();
         return false;
     }
@@ -101,9 +102,9 @@ bool UsbHciTransport::open()
         std::memset(m_pending, 0, sizeof m_pending);
         m_events.clear();
         m_acl.clear();
-        logLine("hci: controller open alongside the system, %d event and %d ACL reads (ep ev=%#x acl_in=%#x "
-                "acl_out=%#x)",
-                m_eventReads, m_aclReads, m_layout.events, m_layout.aclIn, m_layout.aclOut);
+        logLine("hci: controller open alongside the system, %d event and %d ACL reads, %d writes (ep ev=%#x "
+                "acl_in=%#x acl_out=%#x)",
+                m_eventReads, m_aclReads, m_aclWrites, m_layout.events, m_layout.aclIn, m_layout.aclOut);
         return true;
     }
     closeDevice();
@@ -251,7 +252,7 @@ void UsbHciTransport::onTransferComplete(int t)
 
     m_dgComplete++;
     m_pending[t] = false;
-    if (t == kAclOut)
+    if (t >= kAclOutFirst && t < kAclOutFirst + kAclOutCount)
     {
         if (result.status != 0)
         {
@@ -302,10 +303,24 @@ bool UsbHciTransport::sendAcl(const std::uint8_t* packet, std::uint32_t length)
     }
 
     const std::uint64_t deadline = m_clock.nowMs() + 1000;
-    while (m_pending[kAclOut])
+    const auto freeSlot = [this]() {
+        for (int i = kAclOutFirst; i < kAclOutFirst + m_aclWrites; i++)
+        {
+            if (!m_pending[i])
+            {
+                return i;
+            }
+        }
+        return -1;
+    };
+    int slot = freeSlot();
+
+    while (slot < 0)
     {
+        m_aclWaits++;
         reap();
-        if (!m_pending[kAclOut])
+        slot = freeSlot();
+        if (slot >= 0)
         {
             break;
         }
@@ -317,13 +332,13 @@ bool UsbHciTransport::sendAcl(const std::uint8_t* packet, std::uint32_t length)
         m_device.wait(500);
     }
 
-    std::memcpy(m_device.buffer(kAclOut), packet, length);
-    if (!m_device.start(kAclOut, length))
+    std::memcpy(m_device.buffer(slot), packet, length);
+    if (!m_device.start(slot, length))
     {
-        logLine("hci: USB_FS_START %d errno=%d", kAclOut, m_device.lastError());
+        logLine("hci: USB_FS_START %d errno=%d", slot, m_device.lastError());
         return false;
     }
-    m_pending[kAclOut] = true;
+    m_pending[slot] = true;
     return true;
 }
 

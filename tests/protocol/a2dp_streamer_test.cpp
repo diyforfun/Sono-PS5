@@ -209,10 +209,11 @@ TEST_F(Stream, AStatusLineEveryTenSeconds)
     ready();
     endAfter(25000);
     streamer.run(true);
-    EXPECT_EQ(2, sink.count("capture records, queue"));
-    EXPECT_TRUE(sink.has("overruns 7"));
+    EXPECT_EQ(2, sink.count("pkts, "));
+    EXPECT_TRUE(sink.has("ovr 7"));
     EXPECT_TRUE(sink.has("capturing"));
     EXPECT_TRUE(sink.has("credits "));
+    EXPECT_TRUE(sink.has("acl waits "));
 }
 
 TEST_F(Stream, NoCompletionReportsAreHandledByAssumingThem)

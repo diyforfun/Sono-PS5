@@ -7,7 +7,7 @@
 namespace sono::testing
 {
 
-bool FakeUsbDevice::open(const char* nodeName, int transfers, int forceShort)
+bool FakeUsbDevice::open(const char* nodeName, int transfers, int forceShortFirst, int forceShortCount)
 {
     if (failOpen)
     {
@@ -18,7 +18,8 @@ bool FakeUsbDevice::open(const char* nodeName, int transfers, int forceShort)
     closed = false;
     node = nodeName;
     transferCount = transfers;
-    forceShortIndex = forceShort;
+    forceShortIndex = forceShortFirst;
+    this->forceShortCount = forceShortCount;
     return true;
 }
 

@@ -18,10 +18,26 @@ constexpr std::uint16_t kAvdtpPsm = 0x19;
 void ignoreMedia(std::uint32_t, const std::uint8_t*, int)
 {
 }
+
+// We have to set the SBC bitpool before the media channel is configured, so
+// that channel still holds the L2CAP default of 672. A sink asking for a
+// smaller MTU on signaling (i7S-TWS: 192) still uses 672 on media; one asking
+// for a larger one (NDZ-03-GA: 1021) uses it on both. Taking the larger value
+// sizes the frames for the channel that actually carries the audio.
+std::uint32_t plannedMediaMtu(const L2Channel& sig, const L2Channel& media)
+{
+    return sig.theirMtu > media.theirMtu ? sig.theirMtu : media.theirMtu;
+}
 } // namespace
 
 A2dpSession::A2dpSession(BtStack& bt, IClock& clock) : m_bt(bt), m_clock(clock)
 {
+}
+
+int A2dpSession::effectiveQuality() const
+{
+    const int q = m_quality.load();
+    return (q == kQualityHigh && m_bt.sharedChip()) ? kQualityHighShared : q;
 }
 
 void A2dpSession::listen()
@@ -51,7 +67,10 @@ int A2dpSession::command(std::uint8_t signal, const std::uint8_t* params, int le
 {
     std::uint8_t cmd[2 + 62];
     const bool shared = m_bt.sharedChip();
-    const std::uint32_t waitMs = shared ? 4000 : 10000;
+    // On the console chip the headset often runs its own SDP right after the
+    // link comes up (i7S-TWS does this for 3-4 s) and answers AVDTP late. Four
+    // seconds reads as unanswered and drops a link that is perfectly good.
+    const std::uint32_t waitMs = shared ? 9000 : 10000;
 
     m_label = (m_label + 1) & 0xf;
     const std::size_t n = avdtp::buildCommand(m_label, signal, params, len, cmd);
@@ -176,10 +195,12 @@ bool A2dpSession::followPeer()
 {
     logLine("avdtp: the device configured the stream itself (%02x %02x, bitpool %u-%u)", m_peerCaps & 0xff,
             m_peerCaps >> 8 & 0xff, m_peerCaps >> 16 & 0xff, m_peerCaps >> 24);
-    if (!chooseA2dpParams(m_peerCaps, m_quality.load(), m_config))
+    const std::uint32_t mtu = m_bt.sharedChip() ? plannedMediaMtu(m_sig, m_media) : 0;
+    if (!chooseA2dpParams(m_peerCaps, effectiveQuality(), m_config, mtu))
     {
         return false;
     }
+    logLine("avdtp: peer bitpool max %u at media mtu %u, streaming %u", m_peerCaps >> 24, mtu, m_config.bitpool);
 
     // It may open the media channel towards us, or configure the stream and
     // leave the transport to us (the 2026-11-02 log shows both). Bind the media
@@ -282,10 +303,12 @@ bool A2dpSession::driveSetup()
 
     logLine("avdtp: SBC sink %d, capabilities %02x %02x, bitpool %u-%u", m_sinkSeid, caps & 0xff, caps >> 8 & 0xff,
             caps >> 16 & 0xff, caps >> 24);
-    if (!chooseA2dpParams(caps, m_quality.load(), m_config))
+    const std::uint32_t mtu = m_bt.sharedChip() ? plannedMediaMtu(m_sig, m_media) : 0;
+    if (!chooseA2dpParams(caps, effectiveQuality(), m_config, mtu))
     {
         return false;
     }
+    logLine("avdtp: media mtu %u, using SBC bitpool %u", mtu, m_config.bitpool);
 
     // Set Configuration: media transport, then the SBC codec with our choice
     const std::uint8_t cfg[12] = {sink,
@@ -339,7 +362,10 @@ bool A2dpSession::driveSetup()
     // for the channel again (that request is refused and used to land the second
     // channel on the signaling one).
     m_bt.bindInbound(kAvdtpPsm, m_media, ignoreMedia);
-    m_bt.wait([this] { return m_media.connDone; }, 1500);
+    // Some headsets finish their SDP before opening the media channel. Give
+    // them time on the shared chip instead of dialling a second channel whose
+    // response the console can swallow.
+    m_bt.wait([this] { return m_media.connDone; }, m_bt.sharedChip() ? 5000 : 1500);
     if (!m_media.connDone)
     {
         if (!m_bt.openChannel(m_media, kAvdtpPsm, ignoreMedia, true))

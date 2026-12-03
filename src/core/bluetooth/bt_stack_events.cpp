@@ -42,8 +42,14 @@ void BtStack::poll(std::uint32_t timeoutMs)
     // arrived as events above, this only cancels it when its window closes
     scanAsyncPoll();
     // name devices that answered an async inquiry without their EIR name;
-    // one request per poll(), never waiting, so playback keeps its timing
-    asyncNamePoll();
+    // one request per poll(), never waiting, so playback keeps its timing.
+    // During a stream the controller is shared with the console and its one
+    // command slot is needed by the media flow: defer naming until the link
+    // is idle (the pending queue is kept).
+    if (!m_streaming)
+    {
+        asyncNamePoll();
+    }
 
     // the once a second callback (setTick)
     if (m_tick)

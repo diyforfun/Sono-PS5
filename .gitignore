@@ -13,3 +13,4 @@ tools/*/*.elf
 # legacy payloads
 /dist/auralis.*
 /dist/bluevibe.*
+/dist/sono v*.elf

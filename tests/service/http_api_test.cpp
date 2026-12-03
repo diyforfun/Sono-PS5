@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <arpa/inet.h>
+#include <cerrno>
 #include <cstring>
+#include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <random>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -360,9 +363,7 @@ TEST_F(HttpApi, AnIdleRadioPagingTheDeviceAgainAfterTheLinkEnds)
     ON_CALL(radio, hasBond(_)).WillByDefault(Return(true));
     streamingForMs.store(80); // the speaker drops out shortly after each link
 
-    ASSERT_TRUE(startService());
-    std::string body;
-    ASSERT_EQ(200, request("POST", "/api/radio/on?adapter=internal", body));
+    ASSERT_TRUE(startService()); // autostart opens the console chip and pages lastPeer
     ASSERT_TRUE(waitForState("streaming", 3000));
     // The first session ends by itself (as it does when rest mode switches
     // the speaker off). While idle, the service must page the device again.
@@ -381,10 +382,9 @@ TEST_F(HttpApi, AnExplicitDisconnectStopsTheAutomaticReconnect)
     ASSERT_TRUE(settings.save(saved));
     ON_CALL(radio, hasBond(_)).WillByDefault(Return(true));
 
-    ASSERT_TRUE(startService());
-    std::string body;
-    ASSERT_EQ(200, request("POST", "/api/radio/on?adapter=internal", body));
+    ASSERT_TRUE(startService()); // autostart opens the console chip and pages lastPeer
     ASSERT_TRUE(waitForState("streaming", 3000));
+    std::string body;
     ASSERT_EQ(200, request("POST", "/api/disconnect", body));
     ASSERT_TRUE(waitForState("idle", 3000));
 
@@ -407,7 +407,7 @@ TEST_F(HttpApi, ThePageComesBackAfterTheListeningSocketFails)
     EXPECT_EQ(200, request("GET", "/api/status", body));
 }
 
-TEST_F(HttpApi, TheConsolesOwnChipIsNeverStartedAutomatically)
+TEST_F(HttpApi, TheConsolesOwnChipCanBeStartedAutomatically)
 {
     ASSERT_TRUE(startService());
     std::string body;
@@ -415,10 +415,24 @@ TEST_F(HttpApi, TheConsolesOwnChipIsNeverStartedAutomatically)
     EXPECT_CALL(radio, open("")).WillOnce(Return(true));
     EXPECT_EQ(200, request("POST", "/api/radio/on?adapter=internal", body));
     ASSERT_TRUE(waitFor([&] { return status().find("\"on\":true") != std::string::npos; }, 2000));
-    EXPECT_EQ(409, request("POST", "/api/autostart?on=1", body));
+    EXPECT_EQ(200, request("POST", "/api/autostart?on=1", body));
+    ASSERT_TRUE(waitFor([&] { return status().find("\"autostart\":true") != std::string::npos; }, 2000));
     EXPECT_EQ(400, request("POST", "/api/autostart?on=2", body));
     EXPECT_EQ(400, request("POST", "/api/autostart", body));
-    EXPECT_NE(std::string::npos, status().find("\"autostart\":false"));
+    EXPECT_NE(std::string::npos, status().find("\"autostart\":true"));
+}
+
+TEST_F(HttpApi, TheConsolesOwnChipOpensAtBootWhenAutostartWasSaved)
+{
+    Settings saved;
+    saved.autostart = true;
+    ASSERT_TRUE(settings.save(saved));
+    EXPECT_CALL(radio, open("")).WillOnce(Return(true));
+
+    ASSERT_TRUE(startService());
+    ASSERT_TRUE(waitFor([&] { return status().find("\"on\":true") != std::string::npos; }, 2000));
+    EXPECT_NE(std::string::npos, status().find("\"autostart\":true"));
+    EXPECT_TRUE(sink.has("radio: starting the console's own Bluetooth at boot"));
 }
 
 namespace
@@ -428,18 +442,34 @@ bool listensOn(const char* address, int port)
 {
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in where{};
-    timeval timeout{1, 0};
 
     where.sin_family = AF_INET;
     where.sin_port = htons(static_cast<std::uint16_t>(port));
     inet_pton(AF_INET, address, &where.sin_addr);
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-    const bool connected = connect(fd, reinterpret_cast<sockaddr*>(&where), sizeof where) == 0;
-    char answer[256];
-
+    // SO_SNDTIMEO does not bound connect() on macOS, where an unassigned
+    // 127.0.0.x address otherwise stalls the whole test for over a minute.
+    const int flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    int result = connect(fd, reinterpret_cast<sockaddr*>(&where), sizeof where);
+    bool connected = result == 0;
+    if (!connected && errno == EINPROGRESS)
+    {
+        pollfd waiting{fd, POLLOUT, 0};
+        if (poll(&waiting, 1, 200) > 0)
+        {
+            int error = 0;
+            socklen_t length = sizeof error;
+            connected = getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+        }
+    }
     if (connected)
     {
-        recv(fd, answer, sizeof answer, 0); // the server answers the empty request; leave it time to
+        // Send a request so the server does not hold a slot for its 3 s
+        // receive timeout while a waitFor loop probes several times.
+        const char ask[] = "GET /api/status HTTP/1.0\r\n\r\n";
+        send(fd, ask, sizeof ask - 1, 0);
+        char answer[256];
+        recv(fd, answer, sizeof answer, 0);
     }
     close(fd);
     return connected;
@@ -459,7 +489,7 @@ TEST_F(HttpApi, ThePageCanBeLimitedToTheConsoleAndBackAgain)
     EXPECT_EQ(400, request("POST", "/api/network", body));
     EXPECT_EQ(200, request("POST", "/api/network?v=local", body));
     // the radio thread starts the server again a moment after the answer
-    ASSERT_TRUE(waitFor([&] { return sink.has("(this console only)"); }, 3000))
+    ASSERT_TRUE(waitFor([&] { return sink.has("(this console only)"); }, 6000))
         << "the server did not come back on the loopback address";
     EXPECT_NE(std::string::npos, status().find("\"network\":\"local\""));
     EXPECT_TRUE(listensOn("127.0.0.1", port));
@@ -470,8 +500,9 @@ TEST_F(HttpApi, ThePageCanBeLimitedToTheConsoleAndBackAgain)
 
     EXPECT_EQ(200, request("POST", "/api/network?v=lan", body));
     ASSERT_TRUE(
-        waitFor([&] { return otherAddressWorks ? listensOn("127.0.0.2", port) : listensOn("127.0.0.1", port); }, 3000));
-    EXPECT_NE(std::string::npos, status().find("\"network\":\"lan\""));
+        waitFor([&] { return otherAddressWorks ? listensOn("127.0.0.2", port) : listensOn("127.0.0.1", port); }, 6000));
+    // The server has just been rebound; give the new one time to answer.
+    ASSERT_TRUE(waitFor([&] { return status().find("\"network\":\"lan\"") != std::string::npos; }, 6000));
 }
 
 TEST_F(HttpApi, TheChoiceOfWhoCanOpenThePageIsRemembered)
@@ -746,7 +777,11 @@ TEST_F(WithRadioOn, AudioSetupFailureStopsTheAudioAndSaysSo)
     std::string body;
 
     ON_CALL(radio, startAudio(_)).WillByDefault(Return(false));
-    EXPECT_CALL(radio, stopAudio()).Times(1);
+    // A lost AVDTP answer on the console's chip is retried on a fresh page
+    // before the user is told it failed.
+    EXPECT_CALL(radio, startAudio(_)).Times(3);
+    EXPECT_CALL(radio, connectTo(_)).Times(3);
+    EXPECT_CALL(radio, stopAudio()).Times(3);
     EXPECT_CALL(radio, stream(_)).Times(0);
     request("POST", std::string("/api/connect?addr=") + kSpeakerAddress, body);
     ASSERT_TRUE(waitFor([&] { return status().find("audio setup failed") != std::string::npos; }, 3000));

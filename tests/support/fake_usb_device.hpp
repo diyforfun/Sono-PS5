@@ -44,7 +44,8 @@ class FakeUsbDevice final : public IUsbDevice
     bool closed = false;
     std::string node;
     int transferCount = 0;
-    int forceShortIndex = -1;
+    int forceShortIndex = -1; // first transfer written with the short-packet flag
+    int forceShortCount = 0;
     struct Opened
     {
         int index;
@@ -69,7 +70,7 @@ class FakeUsbDevice final : public IUsbDevice
     UsbBytes sentBuffer(int index) const; // the buffer of a started transfer, as handed over
 
     // ---- IUsbDevice ----
-    bool open(const char* nodeName, int transfers, int forceShort) override;
+    bool open(const char* nodeName, int transfers, int forceShortFirst, int forceShortCount) override;
     void close() override;
     bool openTransfer(int index, std::uint8_t endpoint, std::uint32_t length) override;
     std::uint8_t* buffer(int index) override

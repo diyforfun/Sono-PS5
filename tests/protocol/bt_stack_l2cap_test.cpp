@@ -632,18 +632,115 @@ TEST_F(L2cap, SendingIsHeldBackWhenTooMuchIsInFlight)
 {
     connected();
     const Bytes data(100, 0);
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 3; i++)
     {
         EXPECT_TRUE(stack.canSend()) << i;
         ASSERT_TRUE(stack.send(0x0140, data.data(), 100));
     }
-    EXPECT_TRUE(stack.canSend()); // five unconfirmed is still fine
+    EXPECT_TRUE(stack.canSend()); // three unconfirmed is still fine
     ASSERT_TRUE(stack.send(0x0140, data.data(), 100));
-    EXPECT_FALSE(stack.canSend()); // the sixth is too many
+    EXPECT_FALSE(stack.canSend()); // the fourth is too many
 
-    clock.advance(40); // no report after 30 ms: assumed complete
+    clock.advance(18); // no report after 17 ms: assumed complete
     EXPECT_TRUE(stack.canSend());
     EXPECT_GE(stack.completionsAssumed(), 1);
+}
+
+TEST_F(L2cap, ASevenFrameSpeakerCanReachFiftyFivePacketsPerSecond)
+{
+    connected();
+    const Bytes data(100, 0);
+
+    // A 7-frame packet is 18 ms of audio; real time needs ~55 packets/s.
+    // With four in flight and one slot recycled per 17 ms, the sender must be
+    // able to put another packet on the wire every 17 ms - not be held back
+    // by a 31 ms grace that caps the rate near 32/s.
+    for (int i = 0; i < 4; i++)
+    {
+        ASSERT_TRUE(stack.send(0x0140, data.data(), 100)) << i;
+    }
+    EXPECT_FALSE(stack.canSend()); // four unconfirmed, none old enough yet
+
+    for (int round = 0; round < 20; round++)
+    {
+        clock.advance(17);
+        ASSERT_TRUE(stack.canSend()) << round;
+        ASSERT_TRUE(stack.send(0x0140, data.data(), 100)) << round;
+    }
+    EXPECT_GE(stack.completionsAssumed(), 18);
+}
+
+TEST_F(L2cap, ALullDoesNotTurnIntoABurstOnTheConsoleChip)
+{
+    connectedOnTheConsolesChip();
+    const Bytes data(100, 0);
+
+    // A few packets in flight and no report for a long time: time-based
+    // recycling must not hand back a batch of credits here. Doing so lets the
+    // streamer dump a burst into the controller's ACL buffer, the USB write
+    // blocks until it drains, and the average rate drops to half of realtime.
+    for (int i = 0; i < 3; i++)
+    {
+        ASSERT_TRUE(stack.send(0x0140, data.data(), 100));
+    }
+    const int before = stack.credits();
+    clock.advance(500);
+    EXPECT_EQ(0, stack.completionsAssumed());
+    EXPECT_EQ(before, stack.credits());
+    EXPECT_TRUE(stack.canSend());
+
+    // Above three in flight the same lull does free the old slots, one by one,
+    // so sparse completion reports cannot stall the stream altogether. This
+    // is the case the console's chip actually produced on i7S-TWS: ~29
+    // reports/s kept the ring below six and the old 17 ms timer never fired.
+    for (int i = 0; i < 4; i++)
+    {
+        ASSERT_TRUE(stack.send(0x0140, data.data(), 100));
+    }
+    clock.advance(40);
+    EXPECT_TRUE(stack.canSend());
+    EXPECT_GE(stack.completionsAssumed(), 2);
+}
+
+TEST_F(L2cap, SparseReportsStillAllowARealTimeSevenFrameStream)
+{
+    connectedOnTheConsolesChip();
+    const Bytes data(100, 0);
+
+    // One second with only 29 ACL completion reports: the 18 ms packets must
+    // still reach ~55/s. The timer has to fire with four, not six, in flight.
+    int sent = 0;
+    for (int ms = 0; ms < 1000; ms++)
+    {
+        if (ms % 34 == 0)
+        {
+            controller.completedPackets(0x42, 1);
+            stack.poll(0);
+        }
+        if (stack.canSend())
+        {
+            ASSERT_TRUE(stack.send(0x0140, data.data(), 100)) << ms;
+            sent++;
+        }
+        clock.advance(1);
+    }
+    EXPECT_GE(sent, 50);
+    EXPECT_GE(stack.completionsAssumed(), 20);
+}
+
+TEST_F(L2cap, BusyAclOutYieldsInsteadOfBusyWaiting)
+{
+    connected();
+    const Bytes data(100, 0);
+
+    // The USB transfer for the previous write is still in flight. The sender
+    // must be told to stop so the event loop can reap the completion; trying
+    // to write again here would block the loop for tens of milliseconds.
+    controller.aclOutBusyFlag = true;
+    EXPECT_FALSE(stack.canSend());
+    controller.aclOutBusyFlag = false;
+    EXPECT_TRUE(stack.canSend());
+    ASSERT_TRUE(stack.send(0x0140, data.data(), 100));
 }
 
 TEST_F(L2cap, NoCreditsNoSending)

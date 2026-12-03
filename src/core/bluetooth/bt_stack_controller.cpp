@@ -243,7 +243,8 @@ void BtStack::logControllerSettings()
 {
     if (hciSync(hci::kReadPageTimeout) && m_ccLen >= 8)
     {
-        logLine("controller: page timeout %u ms", static_cast<unsigned>(getLe16(m_cc + 6) * 625 / 1000));
+        m_pageTimeoutMs = static_cast<std::uint32_t>(getLe16(m_cc + 6) * 625 / 1000);
+        logLine("controller: page timeout %u ms", m_pageTimeoutMs);
     }
     if (hciSync(hci::kReadScanEnable) && m_ccLen >= 7)
     {

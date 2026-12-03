@@ -31,13 +31,24 @@ struct A2dpConfig
 // asked for (the sink's range still limits it). 53 is the highest bitpool of
 // the "high quality" joint stereo settings in the A2DP specification.
 constexpr int kQualityNormal = 0; // bitpool 40
-constexpr int kQualityHigh = 1;   // bitpool 53
+constexpr int kQualityHigh = 1;   // bitpool 53 (USB adapter)
+// The console's chip shares its HCI endpoint with the console and only has 2-5
+// ACL buffers, which cannot keep up with the 119-byte frames bitpool 53 makes
+// (measured: half the packets get trimmed and the sound breaks up). High on the
+// shared chip is capped to a lighter frame that still fits those buffers.
+constexpr int kQualityHighShared = 2; // bitpool 46, for the console's chip
 
 // `caps` is the SBC codec element of the device: byte 1 | byte 2 << 8 |
 // minimum bitpool << 16 | maximum bitpool << 24. Prefers 48 kHz, joint
 // stereo, the longest blocks, 8 subbands, the bitpool of `quality` within the
 // device's range. False, with a log line, when the device takes neither 44.1
 // nor 48 kHz or no stereo mode.
-bool chooseA2dpParams(std::uint32_t caps, int quality, A2dpConfig& out);
+// `mtu` is the L2CAP payload the sink accepts on the MEDIA channel (0 = no
+// limit). The signaling channel's MTU is unrelated: i7S-TWS asks for 192 there
+// while its media channel uses the 672-byte default. The console's chip can
+// write about 47 ACL packets a second. With 672 bytes only seven 91-byte SBC
+// frames fit in a packet, which needs 55 packets/s and cannot keep up; passing
+// the media MTU lowers the bitpool just enough for eight frames, i.e. 47/s.
+bool chooseA2dpParams(std::uint32_t caps, int quality, A2dpConfig& out, std::uint32_t mtu = 0);
 
 } // namespace sono

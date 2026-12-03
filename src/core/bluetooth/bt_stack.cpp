@@ -295,23 +295,28 @@ void BtStack::popInFlight()
     m_ifCount--;
 }
 
-// Credits > 0 and at most 5 unconfirmed packets in flight. A packet with no
-// completion report after 31 ms is assumed complete (completionsAssumed()).
+// Credits > 0 and at most 4 unconfirmed packets in flight. A packet with no
+// completion report after 17 ms is assumed complete (completionsAssumed()).
 //
-// Limits of 3 unconfirmed packets and 100 ms would cap the stream near 40
-// packets/s. A 44.1/48 kHz stream needs 49-53, and on the Slim's controller
-// that dropped about 20 ms of audio every 10 s (measured: trimmed 5376 per
-// minute with those limits, 0 with the values above).
+// The grace is the ceiling on the packet rate: one slot is recycled per grace
+// period, so 17 ms allows ~58 packets/s - enough for a device whose L2CAP MTU
+// fits only 7 SBC frames (an 18 ms packet, ~55/s). The threshold matters just
+// as much: the console's chip reported only ~29 completions/s on i7S-TWS, and
+// with the old threshold of six the in-flight ring never grew past five, so
+// the timer never fired even at 17 ms. The stream managed 31 packets/s and
+// trimmed 43% of the audio. Four in flight is still well below the
+// controller's seven ACL buffers; with the USB write gate below, a lull
+// cannot turn into a burst that stalls the shared controller.
 bool BtStack::canSend()
 {
     const std::uint64_t now = m_clock.nowMs();
     bool ok = true;
 
-    if (m_ifCount > 5)
+    if (m_ifCount > 3)
     {
         do
         {
-            if (now - m_inflight[m_ifHead] < 31)
+            if (now - m_inflight[m_ifHead] < 17)
             {
                 break;
             }
@@ -321,10 +326,31 @@ bool BtStack::canSend()
                 m_credits++;
             }
             m_assumed++;
-        } while (m_ifCount > 5);
-        ok = m_ifCount < 6;
+        } while (m_ifCount > 3);
+        ok = m_ifCount < 4;
     }
-    return m_credits > 0 && ok;
+    // A single ACL-out USB transfer must finish before the next write. Check
+    // this after recycling so a busy transfer cannot also skip the credit
+    // accounting. sendAcl() used to spin here, stalling the whole shared
+    // controller; handing control back to poll() keeps the loop responsive.
+    if (!ok)
+    {
+        m_flowFlight++;
+    }
+    if (m_credits <= 0)
+    {
+        m_flowCredit++;
+    }
+    if (!ok || m_credits <= 0)
+    {
+        return false;
+    }
+    if (m_transport.aclOutBusy())
+    {
+        m_flowUsb++;
+        return false;
+    }
+    return true;
 }
 
 } // namespace sono

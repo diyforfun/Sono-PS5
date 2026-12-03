@@ -238,7 +238,10 @@ class Radio final : public IRadio
     }
     bool stream(bool capturing) override
     {
-        return m_streamer.run(capturing);
+        m_bt.setStreaming(true);
+        const bool ok = m_streamer.run(capturing);
+        m_bt.setStreaming(false);
+        return ok;
     }
     void requestStop() override
     {

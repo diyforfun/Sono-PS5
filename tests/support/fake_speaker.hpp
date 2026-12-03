@@ -38,13 +38,16 @@ class FakeSpeaker
     bool opensMediaItself = true;             // after Open, it connects the media channel
     bool driveSendsStart = true;              // when it drives, it also sends Start
     bool silentAvdtp = false;                 // no answer to AVDTP commands
+    std::uint32_t answerDelayMs = 0;          // headsets busy with SDP answer AVDTP late
     std::uint8_t loseAnswerTo = 0;            // the first answer to this signal does not reach us
+    bool loseMediaConnResponse = false;       // the console swallows our response for the media channel
     bool configuresAfterCapabilities = false; // it starts driving while we ask
     bool configuresWhenConfigured = false;    // same, and refuses our Set Configuration
     bool refuseRepeats = false;               // a second Set Configuration, Open or Start is refused
     bool reportsCompletions = true;           // "number of completed packets" for every packet
     std::uint16_t sigCid = 0x0140, mediaCid = 0x0141;
     std::uint16_t mtu = 672;
+    std::uint16_t signalingMtu = 0; // 0 = same as mtu; real i7S-TWS asks for 192 here
 
     // The speaker drives the procedure from `delayMs` on: it connects the
     // signaling channel, sets the configuration, opens, connects media, starts.

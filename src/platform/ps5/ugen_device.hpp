@@ -28,7 +28,7 @@ class UgenDevice final : public IUsbDevice
     UgenDevice(const UgenDevice&) = delete;
     UgenDevice& operator=(const UgenDevice&) = delete;
 
-    bool open(const char* node, int transfers, int forceShort) override;
+    bool open(const char* node, int transfers, int forceShortFirst, int forceShortCount) override;
     void close() override;
     bool openTransfer(int index, std::uint8_t endpoint, std::uint32_t length) override;
     std::uint8_t* buffer(int index) override;

@@ -129,6 +129,46 @@ TEST_F(BtFixture, AnAsyncScanNamesADeviceWithoutWaitingInPoll)
     EXPECT_FALSE(stack.consumeDevicesDirty());
 }
 
+TEST_F(BtFixture, NameRequestsAreHeldBackWhileStreaming)
+{
+    // The console shares one HCI command slot with us. A Remote Name Request
+    // sent in the middle of a stream delays the ACL completion reports, so the
+    // media flow drops to half rate and the fifo is trimmed. The names wait.
+    const auto unnamed = device(0x43, "");
+    controller.inquiryDevices = {unnamed};
+    controller.remoteNames[unnamed.address] = "NDZ-03-GA";
+    controller.inquiryDurationMs = 1000;
+    startExternal();
+    ASSERT_TRUE(stack.scanAsyncStart(5000)) << sink.all();
+    for (int i = 0; i < 10 && stack.scanAsyncActive(); i++)
+    {
+        stack.poll(200);
+    }
+    ASSERT_FALSE(stack.scanAsyncActive());
+    ASSERT_EQ(1u, stack.devices().size());
+    EXPECT_TRUE(stack.devices()[0].name.empty());
+
+    controller.aclOut.clear();
+    const int before = controller.countCommand(kRemoteNameRequest);
+    stack.setStreaming(true);
+    for (int i = 0; i < 12; i++)
+    {
+        stack.poll(100);
+    }
+    EXPECT_EQ(before, controller.countCommand(kRemoteNameRequest));
+    EXPECT_TRUE(stack.devices()[0].name.empty());
+
+    // Once the link is idle the queue is picked up again.
+    stack.setStreaming(false);
+    bool named = false;
+    for (int i = 0; i < 12 && !named; i++)
+    {
+        stack.poll(100);
+        named = stack.devices()[0].name == "NDZ-03-GA";
+    }
+    EXPECT_TRUE(named) << sink.all();
+}
+
 TEST_F(BtFixture, ANameThatNeverComesIsCancelled)
 {
     const InquiryDevice xm5 = device(0x41, "");

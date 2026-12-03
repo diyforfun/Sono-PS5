@@ -111,6 +111,15 @@ class BtStack
 
     // Let the transport work for at most `timeoutMs` and handle what arrived.
     void poll(std::uint32_t timeoutMs);
+    // Hold off the non-blocking name requests while audio is streaming: on the
+    // console's shared chip every HCI command competes with the media packets
+    // for one command slot, and a Remote Name Request delays the ACL completion
+    // reports the flow control depends on (the stream then falls to half rate
+    // and the fifo is trimmed). The names simply wait until the stream ends.
+    void setStreaming(bool streaming)
+    {
+        m_streaming = streaming;
+    }
     // Poll until `done` is true. False on timeout or when the link is lost
     // (unless `stopOnLinkLoss` is off).
     bool wait(const std::function<bool()>& done, std::uint32_t timeoutMs, bool stopOnLinkLoss = true);
@@ -257,6 +266,25 @@ class BtStack
     {
         return m_otherCompleted + m_otherAcl;
     }
+    // ACL writes that had to wait for the previous USB transfer.
+    long aclOutWaits() const
+    {
+        return m_transport.aclOutWaits();
+    }
+    // Which gate held the last sends back: no controller credit, too much in
+    // flight, or every USB write slot busy. Printed with the stream statistics.
+    long flowCreditBlocks() const
+    {
+        return m_flowCredit;
+    }
+    long flowFlightBlocks() const
+    {
+        return m_flowFlight;
+    }
+    long flowUsbBlocks() const
+    {
+        return m_flowUsb;
+    }
 
   private:
     // commands
@@ -358,7 +386,15 @@ class BtStack
     std::string m_node; // empty = the console's chip
     HciLayout m_layout;
     bool m_external = false;
-    int m_systemScan = 0;            // the scan setting found on the console's chip, 0 unknown
+    int m_systemScan = 0; // the scan setting found on the console's chip, 0 unknown
+    // What the controller says in Read Page Timeout, in ms. The console chip
+    // reports 15000 ms, a USB dongle often 5120 ms; paging must wait for the
+    // real timeout before deciding an attempt went unanswered.
+    std::uint32_t m_pageTimeoutMs = 5120;
+    // Highest channel id the device has asked us for on this link. The console
+    // can eat the response to a channel we opened; devices allocate ids in
+    // order, so the next one is a good fallback for its missing id.
+    std::uint16_t m_lastPeerCid = 0;
     bool m_layoutKnown = false;      // the endpoints are known, no detection needed
     bool m_internalStandard = false; // detected once on the console's chip
     std::string m_startError;
@@ -419,6 +455,7 @@ class BtStack
     int m_inqResults = 0;             // inquiry result events of this scan, of any inquiry
     bool m_scanAsync = false;         // a non-blocking inquiry is collecting results
     std::uint64_t m_scanAsyncEnd = 0; // when to stop it from poll()
+    bool m_streaming = false;         // audio is on: no name requests in poll()
     int m_skippedLogged = 0;
     // the name request after a scan
     bool m_nameStatusDone = false; // the Command Status of our Remote Name Request arrived
@@ -440,6 +477,7 @@ class BtStack
     int m_creditsMax = 0;
     long m_sent = 0, m_reported = 0, m_assumed = 0;
     long m_otherCompleted = 0, m_otherAcl = 0;
+    long m_flowCredit = 0, m_flowFlight = 0, m_flowUsb = 0;
     static constexpr int kInFlightSlots = 64;
     std::uint64_t m_inflight[kInFlightSlots] = {};
     int m_ifHead = 0, m_ifCount = 0;
