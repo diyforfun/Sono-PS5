@@ -38,7 +38,7 @@ SonoPad 是 PS5 上的蓝牙音频与游戏手柄二合一工具：一边连接�
 
 ## 界面预览
 
-![主页](docs/img/ui-home.png)
+![主页](docs/img/sonopad-webui-20261225.png)
 
 ## 安装与使用
 
