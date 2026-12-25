@@ -27,7 +27,7 @@ SonoPad（v1.0）是 PS5 蓝牙音频与游戏手柄二合一载荷：音频功�
 
 ## 界面预览
 
-![主页](docs/img/ui-home.png)
+![主页](docs/img/sonopad-webui-20261225.png)
 
 ## 构建
 
